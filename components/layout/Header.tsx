@@ -58,6 +58,7 @@ export default function Header() {
   const { totalItems, ready } = useCart();
 
   const [cartOpen, setCartOpen] = useState(false);
+  const [accountHref, setAccountHref] = useState("/account");
 
 useEffect(() => {
   function handleOpenCart() {
@@ -70,7 +71,48 @@ useEffect(() => {
     window.removeEventListener("henrys-open-cart", handleOpenCart);
   };
 }, []);
+useEffect(() => {
+  let active = true;
 
+  async function updateAccountDestination() {
+    try {
+      const response = await fetch("/api/auth/me", {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      });
+
+      const data = await response.json();
+
+      if (!active) return;
+
+      setAccountHref(
+        response.ok && data.user?.role === "admin"
+          ? "/admin"
+          : "/account"
+      );
+    } catch {
+      if (active) {
+        setAccountHref("/account");
+      }
+    }
+  }
+
+  void updateAccountDestination();
+
+  window.addEventListener(
+    "henrys-auth-changed",
+    updateAccountDestination
+  );
+
+  return () => {
+    active = false;
+    window.removeEventListener(
+      "henrys-auth-changed",
+      updateAccountDestination
+    );
+  };
+}, []);
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -493,7 +535,7 @@ useEffect(() => {
           {/* Account and cart */}
           <div className="flex shrink-0 items-center gap-2 sm:gap-4">
             <Link
-              href="/account"
+              href={accountHref}
               aria-label="My account"
               className="hidden h-10 w-10 items-center justify-center rounded-full text-[#303630] hover:bg-[#f0f5ed] sm:flex"
             >
@@ -607,8 +649,8 @@ useEffect(() => {
             ))}
 
             <Link
-              href="/account"
-              onClick={() => handleNavigationClick("/account")}
+  href={accountHref}
+  onClick={() => handleNavigationClick(accountHref)}
               className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-[#39463c] hover:bg-[#f0f5ed]"
             >
               <UserRound size={18} />
