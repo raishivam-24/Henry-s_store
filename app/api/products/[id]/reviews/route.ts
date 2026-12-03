@@ -302,6 +302,85 @@ export async function POST(
         ? data.comment.trim()
         : "";
 
+    const submittedImages = data.images;
+
+    if (
+      submittedImages !== undefined &&
+      (!Array.isArray(submittedImages) ||
+        submittedImages.length > 5 ||
+        submittedImages.some((image: unknown) => typeof image !== "string"))
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Please provide no more than 5 valid review photos.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const images: string[] = Array.isArray(submittedImages)
+      ? submittedImages.map((image: unknown) =>
+          typeof image === "string" ? image.trim() : ""
+        )
+      : [];
+
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+
+    // Accept only image URLs from this store's dedicated Cloudinary folder.
+    const hasValidImageUrl = (image: string): boolean => {
+      if (!cloudName || image.length > 2048) return false;
+
+      try {
+        const url = new URL(image);
+        const prefix = `/${cloudName}/image/upload/`;
+
+        if (
+          url.protocol !== "https:" ||
+          url.hostname !== "res.cloudinary.com" ||
+          Boolean(url.port || url.username || url.password || url.search || url.hash) ||
+          !url.pathname.startsWith(prefix)
+        ) {
+          return false;
+        }
+
+        const path = url.pathname.slice(prefix.length).split("/");
+        const firstSegment = path[0] ?? "";
+        const versionNumber = firstSegment.startsWith("v")
+          ? firstSegment.slice(1)
+          : "";
+        if (
+          versionNumber.length > 0 &&
+          [...versionNumber].every((character) => character >= "0" && character <= "9")
+        ) {
+          path.shift();
+        }
+
+        const fileName = path[path.length - 1] ?? "";
+        const extension = fileName.split(".").pop()?.toLowerCase();
+
+        return (
+          path[0] === "henrys-store" &&
+          path[1] === "review-photos" &&
+          path.length >= 3 &&
+          ["jpg", "jpeg", "png", "webp", "avif"].includes(extension ?? "")
+        );
+      } catch {
+        return false;
+      }
+    };
+
+    if (images.some((image) => !image || !hasValidImageUrl(image))) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Review photos must be uploaded to the Henry's Store Cloudinary review folder.",
+        },
+        { status: 400 }
+      );
+    }
+
     // 6. Validate rating.
     if (
       typeof rating !== "number" ||
@@ -383,7 +462,7 @@ if (existingReview) {
       rating,
       title,
       comment,
-      images: [],
+      images,
       isVerifiedPurchase: true,
       status: "pending",
     });
