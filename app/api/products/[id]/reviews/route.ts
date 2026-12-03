@@ -344,13 +344,25 @@ export async function POST(
         }
 
         const path = url.pathname.slice(prefix.length).split("/");
-        if (/^v\\d+$/.test(path[0] ?? "")) path.shift();
+        const firstSegment = path[0] ?? "";
+        const versionNumber = firstSegment.startsWith("v")
+          ? firstSegment.slice(1)
+          : "";
+        if (
+          versionNumber.length > 0 &&
+          [...versionNumber].every((character) => character >= "0" && character <= "9")
+        ) {
+          path.shift();
+        }
+
+        const fileName = path[path.length - 1] ?? "";
+        const extension = fileName.split(".").pop()?.toLowerCase();
 
         return (
           path[0] === "henrys-store" &&
           path[1] === "review-photos" &&
           path.length >= 3 &&
-          /\\.(?:jpe?g|png|webp|avif)$/i.test(path[path.length - 1])
+          ["jpg", "jpeg", "png", "webp", "avif"].includes(extension ?? "")
         );
       } catch {
         return false;
