@@ -133,13 +133,21 @@ export default function ProductCard({ product }: ProductCardProps) {
       }
 
       const result = await response.json();
+if (
+  !result.user ||
+  !["customer", "admin"].includes(result.user.role)
+) {
+  throw new Error("User session could not be verified.");
+}
 
-      if (!result.user) {
-        throw new Error("User session could not be verified.");
-      }
+// Admins cannot use the customer shopping cart.
+if (result.user.role === "admin") {
+  router.replace("/admin");
+  return;
+}
 
-      const success = addItem(item, 1);
-      setAdded(success);
+const success = addItem(item, 1);
+setAdded(success);
     } catch (error) {
       console.error("Add to bag failed:", error);
     } finally {

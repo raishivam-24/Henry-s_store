@@ -381,11 +381,20 @@ export default function ProductDetail({
 
       const data = await response.json();
 
-      if (!data.user) {
-        throw new Error("User session could not be verified.");
-      }
+if (
+  !data.user ||
+  !["customer", "admin"].includes(data.user.role)
+) {
+  throw new Error("User session could not be verified.");
+}
 
-      const success = addItem(item, quantity);
+// Keep administrators out of the customer cart.
+if (data.user.role === "admin") {
+  router.replace("/admin");
+  return;
+}
+
+const success = addItem(item, quantity);
 
       setAdded(success);
 

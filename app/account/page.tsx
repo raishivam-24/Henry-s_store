@@ -80,11 +80,22 @@ export default function AccountPage() {
         if (!active) return;
 
         if (!response.ok || !data.success || !data.user) {
-          router.replace("/login?redirectTo=%2Faccount");
-          return;
-        }
+  router.replace("/login?redirectTo=%2Faccount");
+  return;
+}
 
-        setUser(data.user);
+// Administrators must use the admin dashboard, not customer accounts.
+if (data.user.role === "admin") {
+  router.replace("/admin");
+  return;
+}
+
+if (data.user.role !== "customer") {
+  router.replace("/login");
+  return;
+}
+
+setUser(data.user);
 
 // Load real customer orders from MongoDB
 try {
