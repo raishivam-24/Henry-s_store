@@ -69,7 +69,13 @@ function LoginForm() {
     // Support both redirectTo and next query parameters.
     const requested =
       searchParams.get("redirectTo") || searchParams.get("next");
-
+    // Customers must never be redirected into the admin dashboard.
+if (
+  requested === "/admin" ||
+  requested?.startsWith("/admin/")
+) {
+  return "/account";
+}
     if (
       requested &&
       requested.startsWith("/") &&
