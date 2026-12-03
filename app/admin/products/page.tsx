@@ -6,10 +6,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminProductsPage() {
   const admin = await requireAdmin();
+  if (!admin) redirect("/login?redirectTo=%2Fadmin%2Fproducts");
 
-  if (!admin) {
-    redirect("/login?redirectTo=%2Fadmin%2Fproducts");
-  }
-
-  return <AdminProductsManager />;
+  return <AdminProductsManager adminName={admin.name} adminEmail={admin.email} />;
 }

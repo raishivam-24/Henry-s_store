@@ -2,25 +2,33 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut } from "lucide-react";
+import { LogOut, Loader2 } from "lucide-react";
 
 export default function AdminLogoutButton() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
 
   async function handleLogout() {
+    if (loading) return;
+
     try {
       setLoading(true);
 
       const response = await fetch("/api/auth/logout", {
         method: "POST",
+        credentials: "include",
+        cache: "no-store",
       });
 
       if (!response.ok) {
-        throw new Error("Logout failed");
+        throw new Error("Logout failed.");
       }
 
-      router.replace("/admin/login");
+      window.dispatchEvent(
+        new Event("henrys-auth-changed")
+      );
+
+      router.replace("/login");
       router.refresh();
     } catch {
       alert("Could not log out. Please try again.");
@@ -30,11 +38,17 @@ export default function AdminLogoutButton() {
 
   return (
     <button
+      type="button"
       onClick={handleLogout}
       disabled={loading}
-      className="flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-100"
+      className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-[#D6E4D2] bg-white/60 px-3 py-3 text-xs font-semibold text-[#536D58] transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:cursor-wait disabled:opacity-60"
     >
-      <LogOut size={16} />
+      {loading ? (
+        <Loader2 size={17} className="animate-spin" />
+      ) : (
+        <LogOut size={17} />
+      )}
+
       {loading ? "Logging out..." : "Logout"}
     </button>
   );
