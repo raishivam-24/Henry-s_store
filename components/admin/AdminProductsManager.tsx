@@ -13,6 +13,7 @@ import {
   Package,
   Edit3,
   Archive,
+  Trash2,
   ChevronLeft,
   ChevronRight,
   X,
@@ -74,6 +75,10 @@ type ApiResult = {
   products?: ProductRecord[];
   product?: ProductRecord;
   pagination?: Pagination;
+  references?: {
+    orders: number;
+    reviews: number;
+  };
   image?: {
     url: string;
     publicId: string;
@@ -446,7 +451,63 @@ export default function AdminProductsManager() {
       setBusyId(null);
     }
   }
+async function permanentlyDeleteProduct(product: ProductRecord) {
+  // Require the exact product name as confirmation.
+  const confirmation = window.prompt(
+    `WARNING: This action cannot be undone.\n\n` +
+    `Type "${product.name}" to permanently delete this product.`
+  );
 
+  if (confirmation === null) return;
+
+  if (confirmation.trim() !== product.name) {
+    setError("Product name did not match. Nothing was deleted.");
+    return;
+  }
+
+  setBusyId(product._id);
+  setError("");
+  setNotice("");
+
+  try {
+    const response = await fetch(
+      `/api/admin/products/${product._id}/permanent`,
+      {
+        method: "DELETE",
+        credentials: "include",
+        cache: "no-store",
+      }
+    );
+
+    const result: ApiResult = await response.json();
+
+    if (!response.ok || !result.success) {
+      let message = result.message || "Permanent deletion failed.";
+
+      if (result.references) {
+        message +=
+          ` Orders referencing product: ${result.references.orders}.` +
+          ` Reviews referencing product: ${result.references.reviews}.`;
+      }
+
+      throw new Error(message);
+    }
+
+    setNotice(
+      `${product.name} was permanently deleted from the product database.`
+    );
+
+    await loadProducts();
+  } catch (err) {
+    setError(
+      err instanceof Error
+        ? err.message
+        : "Unable to permanently delete product."
+    );
+  } finally {
+    setBusyId(null);
+  }
+}
   function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPagination((current) => ({ ...current, page: 1 }));
@@ -789,38 +850,55 @@ export default function AdminProductsManager() {
                             {product.isActive ? "Active" : "Inactive"}
                           </span>
                         </td>
-
                         <td className="px-5 py-4">
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(product)}
-                              aria-label={`Edit ${product.name}`}
-                              className="flex h-9 w-9 items-center justify-center rounded-full border border-[#e5ebe2] text-[#536557] transition hover:border-[#b8d1b8] hover:bg-[#f0f5ed] hover:text-[#247744]"
-                            >
-                              <Edit3 size={15} />
-                            </button>
+  <div className="flex justify-end gap-2">
+    {/* Edit */}
+    <button
+      type="button"
+      onClick={() => openEditModal(product)}
+      disabled={busyId === product._id}
+      aria-label={`Edit ${product.name}`}
+      className="flex h-9 w-9 items-center justify-center rounded-full border border-[#e5ebe2] text-[#536557] transition hover:border-[#b8d1b8] hover:bg-[#f0f5ed] hover:text-[#247744] disabled:opacity-50"
+    >
+      <Edit3 size={15} />
+    </button>
 
-                            {product.isActive && (
-                              <button
-                                type="button"
-                                onClick={() => void archiveProduct(product)}
-                                disabled={busyId === product._id}
-                                aria-label={`Archive ${product.name}`}
-                                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#f0e2df] text-red-600 transition hover:bg-red-50 disabled:opacity-50"
-                              >
-                                {busyId === product._id ? (
-                                  <Loader2
-                                    size={15}
-                                    className="animate-spin"
-                                  />
-                                ) : (
-                                  <Archive size={15} />
-                                )}
-                              </button>
-                            )}
-                          </div>
-                        </td>
+    {/* Active products can only be archived */}
+    {product.isActive ? (
+      <button
+        type="button"
+        onClick={() => void archiveProduct(product)}
+        disabled={busyId === product._id}
+        aria-label={`Archive ${product.name}`}
+        className="flex h-9 w-9 items-center justify-center rounded-full border border-[#f0e2df] text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+      >
+        {busyId === product._id ? (
+          <Loader2 size={15} className="animate-spin" />
+        ) : (
+          <Archive size={15} />
+        )}
+      </button>
+    ) : (
+      /* Inactive products can be permanently deleted */
+      <button
+        type="button"
+        onClick={() => void permanentlyDeleteProduct(product)}
+        disabled={busyId === product._id}
+        aria-label={`Permanently delete ${product.name}`}
+        title="Permanently delete"
+        className="flex h-9 w-9 items-center justify-center rounded-full border border-red-200 text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+      >
+        {busyId === product._id ? (
+          <Loader2 size={15} className="animate-spin" />
+        ) : (
+          <Trash2 size={15} />
+        )}
+      </button>
+    )}
+  </div>
+</td>
+
+                        
                       </tr>
                     ))}
                   </tbody>
