@@ -19,7 +19,7 @@ import AdminLogoutButton from "@/components/admin/AdminLogoutButton";
 
 type AdminShellProps = {
   children: ReactNode;
-  activeItem: "overview" | "products";
+  activeItem: "overview" | "products" | "orders";
   adminName: string;
   adminEmail: string;
 };
@@ -40,8 +40,8 @@ const navigation = [
     section: "WORKSPACE",
   },
   {
-    label: "Recent Orders",
-    href: "/admin#recent-orders",
+    label: "Orders",
+    href: "/admin/orders",
     id: "orders",
     icon: ShoppingBag,
     section: "OPERATIONS",
