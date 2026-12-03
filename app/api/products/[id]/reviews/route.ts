@@ -338,6 +338,7 @@ export async function POST(
         if (
           url.protocol !== "https:" ||
           url.hostname !== "res.cloudinary.com" ||
+          Boolean(url.port || url.username || url.password || url.search || url.hash) ||
           !url.pathname.startsWith(prefix)
         ) {
           return false;
