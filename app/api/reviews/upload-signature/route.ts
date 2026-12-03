@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { v2 as cloudinary } from "cloudinary";
+import { requireCustomer } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
@@ -11,6 +12,16 @@ cloudinary.config({
 
 export async function POST() {
   try {
+    // Only signed-in customers may request a review-photo upload signature.
+    const customer = await requireCustomer();
+
+    if (!customer) {
+      return NextResponse.json(
+        { success: false, message: "Please log in as a customer to upload review photos." },
+        { status: 401 }
+      );
+    }
+
     const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
     const apiKey = process.env.CLOUDINARY_API_KEY;
     const apiSecret = process.env.CLOUDINARY_API_SECRET;
@@ -26,21 +37,14 @@ export async function POST() {
     const folder = "henrys-store/review-photos";
 
     const signature = cloudinary.utils.api_sign_request(
-      {
-        timestamp,
-        folder,
-      },
+      { timestamp, folder },
       apiSecret
     );
 
-    return NextResponse.json({
-      success: true,
-      cloudName,
-      apiKey,
-      timestamp,
-      folder,
-      signature,
-    });
+    return NextResponse.json(
+      { success: true, cloudName, apiKey, timestamp, folder, signature },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
     console.error("Cloudinary signature error:", error);
 
