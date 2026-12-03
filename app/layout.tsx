@@ -1,10 +1,10 @@
-
 import type { Metadata } from "next";
 import "./globals.css";
+
 import { CartProvider } from "@/context/CartContext";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
-
+import SiteChrome from "@/components/layout/SiteChrome";
 
 export const metadata: Metadata = {
   title: {
@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     template: "%s | Henry's Store",
   },
   description:
-    "Discover skincare and wellness essentials at Henry's Store. Explore products for your daily skincare routine.",
+    "Discover skincare and wellness essentials at Henry's Store.",
   applicationName: "Henry's Store",
 };
 
@@ -24,12 +24,15 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
-  <CartProvider>
-    <Header />
-    {children}
-    <Footer />
-  </CartProvider>
-</body>
+        <CartProvider>
+          <SiteChrome
+            header={<Header />}
+            footer={<Footer />}
+          >
+            {children}
+          </SiteChrome>
+        </CartProvider>
+      </body>
     </html>
   );
 }
