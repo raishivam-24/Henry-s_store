@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type ChangeEvent,
+} from "react";
 import {
   Search,
   Plus,
@@ -68,6 +74,14 @@ type ApiResult = {
   products?: ProductRecord[];
   product?: ProductRecord;
   pagination?: Pagination;
+  image?: {
+    url: string;
+    publicId: string;
+    format: string;
+    width: number;
+    height: number;
+    bytes: number;
+  };
 };
 
 const EMPTY_FORM: ProductForm = {
@@ -111,6 +125,8 @@ export default function AdminProductsManager() {
   const [form, setForm] = useState<ProductForm>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
@@ -169,6 +185,77 @@ export default function AdminProductsManager() {
       [key]: value,
     }));
   }
+  async function handleImageUpload(
+  event: ChangeEvent<HTMLInputElement>
+) {
+  const input = event.currentTarget;
+  const file = input.files?.[0];
+
+  // Allow selecting the same file again after an upload failure.
+  input.value = "";
+
+  if (!file) return;
+
+  setUploadError("");
+
+  const allowedTypes = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+  ];
+
+  if (!allowedTypes.includes(file.type)) {
+    setUploadError("Choose a JPEG, PNG or WebP image.");
+    return;
+  }
+
+  if (file.size === 0 || file.size > 4 * 1024 * 1024) {
+    setUploadError("Image must be larger than 0 and no more than 4 MB.");
+    return;
+  }
+
+  setUploading(true);
+
+  try {
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const response = await fetch(
+      "/api/admin/products/upload",
+      {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+        body: formData,
+      }
+    );
+
+    const result: ApiResult = await response.json();
+
+    if (!response.ok || !result.success || !result.image?.url) {
+      throw new Error(
+        result.message || "Image upload failed. Please try again."
+      );
+    }
+
+    // Insert Cloudinary's secure URL into the main image field.
+    setForm((current) => ({
+      ...current,
+      image: result.image!.url,
+    }));
+
+    setUploadError("");
+    setNotice("Product image uploaded successfully.");
+  } catch (err) {
+    setUploadError(
+      err instanceof Error
+        ? err.message
+        : "Unable to upload image."
+    );
+  } finally {
+    setUploading(false);
+  }
+}
 
   function openCreateModal() {
     setEditingId(null);
@@ -207,7 +294,7 @@ export default function AdminProductsManager() {
   }
 
   function closeModal() {
-    if (saving) return;
+    if (saving || uploading) return;
 
     setModalOpen(false);
     setEditingId(null);
@@ -228,6 +315,10 @@ export default function AdminProductsManager() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (uploading) {
+  setError("Please wait until the image upload finishes.");
+  return;
+}
     setSaving(true);
     setError("");
     setNotice("");
@@ -801,7 +892,7 @@ export default function AdminProductsManager() {
               <button
                 type="button"
                 onClick={closeModal}
-                disabled={saving}
+                disabled={saving || uploading}
                 aria-label="Close product form"
                 className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f0f4ed] text-[#536557] hover:bg-[#e5ede2] disabled:opacity-50"
               >
@@ -990,59 +1081,96 @@ export default function AdminProductsManager() {
                 <h3 className="mb-3 text-sm font-bold text-[#20392e]">
                   Product images
                 </h3>
-
                 <div className="space-y-4">
-                  <label className={labelClass}>
-                    Main image URL *
-                    <input
-                      required
-                      type="url"
-                      value={form.image}
-                      onChange={(event) =>
-                        updateField("image", event.target.value)
-                      }
-                      placeholder="https://res.cloudinary.com/..."
-                      className={inputClass}
-                    />
-                  </label>
+  <label className={labelClass}>
+    Upload main product image
 
-                  {form.image && (
-                    <div className="flex items-center gap-3 rounded-xl border border-[#e5ebe2] bg-white p-3">
-                      <div
-                        className="h-16 w-16 shrink-0 rounded-lg border border-[#edf0e9] bg-contain bg-center bg-no-repeat"
-                        style={{
-                          backgroundImage: `url(${JSON.stringify(
-                            form.image
-                          ).slice(1, -1)})`,
-                        }}
-                      />
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[#405447]">
-                          Main image preview
-                        </p>
-                        <p className="mt-1 truncate text-[10px] text-[#929c91]">
-                          {form.image}
-                        </p>
-                      </div>
-                    </div>
-                  )}
+    <input
+      type="file"
+      accept="image/jpeg,image/png,image/webp"
+      disabled={uploading || saving}
+      onChange={(event) => void handleImageUpload(event)}
+      className={`${inputClass} file:mr-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-[#eaf2e7] file:px-4 file:py-2 file:text-xs file:font-semibold file:text-[#247744]`}
+    />
 
-                  <label className={labelClass}>
-                    Additional image URLs
-                    <textarea
-                      rows={3}
-                      value={form.images}
-                      onChange={(event) =>
-                        updateField("images", event.target.value)
-                      }
-                      placeholder={"https://...\nhttps://..."}
-                      className={inputClass}
-                    />
-                    <span className="mt-1 block text-[10px] font-normal text-[#929c91]">
-                      One HTTPS image URL per line. Maximum 8 additional images.
-                    </span>
-                  </label>
-                </div>
+    <span className="mt-1 block text-[10px] font-normal text-[#929c91]">
+      JPEG, PNG or WebP. Maximum file size: 4 MB.
+    </span>
+  </label>
+
+  {uploading && (
+    <div className="flex items-center gap-2 rounded-xl border border-[#dce9d9] bg-[#f3f8f0] px-4 py-3 text-xs font-semibold text-[#247744]">
+      <Loader2 size={16} className="animate-spin" />
+      Uploading image to Cloudinary...
+    </div>
+  )}
+
+  {uploadError && (
+    <p
+      role="alert"
+      className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700"
+    >
+      {uploadError}
+    </p>
+  )}
+
+  <label className={labelClass}>
+    Main image URL *
+
+    <input
+      required
+      type="url"
+      value={form.image}
+      onChange={(event) => {
+        updateField("image", event.target.value);
+        setUploadError("");
+      }}
+      placeholder="Uploaded Cloudinary URL appears here"
+      className={inputClass}
+    />
+  </label>
+
+  {form.image && (
+    <div className="flex items-center gap-3 rounded-xl border border-[#e5ebe2] bg-white p-3">
+      <div
+        className="h-16 w-16 shrink-0 rounded-lg border border-[#edf0e9] bg-contain bg-center bg-no-repeat"
+        style={{
+          backgroundImage: `url(${JSON.stringify(
+            form.image
+          ).slice(1, -1)})`,
+        }}
+      />
+
+      <div className="min-w-0">
+        <p className="text-xs font-semibold text-[#405447]">
+          Main image preview
+        </p>
+
+        <p className="mt-1 truncate text-[10px] text-[#929c91]">
+          {form.image}
+        </p>
+      </div>
+    </div>
+  )}
+
+  <label className={labelClass}>
+    Additional image URLs
+
+    <textarea
+      rows={3}
+      value={form.images}
+      onChange={(event) =>
+        updateField("images", event.target.value)
+      }
+      placeholder={"https://...\nhttps://..."}
+      className={inputClass}
+    />
+
+    <span className="mt-1 block text-[10px] font-normal text-[#929c91]">
+      One HTTPS image URL per line. Maximum 8 additional images.
+    </span>
+  </label>
+</div>
               </section>
 
               <div className="h-px bg-[#e9eee6]" />
@@ -1104,7 +1232,7 @@ export default function AdminProductsManager() {
                 <button
                   type="button"
                   onClick={closeModal}
-                  disabled={saving}
+                  disabled={saving || uploading}
                   className="min-h-11 rounded-full border border-[#dfe7dc] px-6 text-sm font-semibold text-[#536557] hover:bg-[#f1f5ef] disabled:opacity-50"
                 >
                   Cancel
@@ -1112,7 +1240,7 @@ export default function AdminProductsManager() {
 
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || uploading}
                   className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#247744] px-7 text-sm font-semibold text-white shadow-sm hover:bg-[#1d6037] disabled:cursor-wait disabled:opacity-60"
                 >
                   {saving && <Loader2 size={16} className="animate-spin" />}
