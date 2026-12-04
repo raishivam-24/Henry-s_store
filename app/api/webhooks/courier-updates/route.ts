@@ -1,4 +1,3 @@
-
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -198,6 +197,15 @@ function mapShiprocketStatus(
     return fallback;
   }
 
+  // Check RTO before generic DELIVERED.
+  // For example, "RTO Delivered" is not a customer delivery.
+  if (
+    normalized.includes("RTO") ||
+    normalized.includes("RETURN TO ORIGIN")
+  ) {
+    return "RTO";
+  }
+
   if (normalized.includes("OUT FOR DELIVERY")) {
     return "OUT_FOR_DELIVERY";
   }
@@ -215,13 +223,6 @@ function mapShiprocketStatus(
     !normalized.includes("UNDELIVERED")
   ) {
     return "DELIVERED";
-  }
-
-  if (
-    normalized.includes("RTO") ||
-    normalized.includes("RETURN TO ORIGIN")
-  ) {
-    return "RTO";
   }
 
   if (
