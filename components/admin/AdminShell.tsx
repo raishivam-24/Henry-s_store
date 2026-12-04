@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, type ReactNode } from "react";
@@ -8,6 +9,7 @@ import {
   ShoppingBag,
   Boxes,
   Users,
+  Truck,
   Store,
   Menu,
   X,
@@ -20,7 +22,12 @@ import AdminLogoutButton from "@/components/admin/AdminLogoutButton";
 
 type AdminShellProps = {
   children: ReactNode;
-  activeItem: "overview" | "products" | "orders" | "customers";
+  activeItem:
+    | "overview"
+    | "products"
+    | "orders"
+    | "customers"
+    | "shipping";
   adminName: string;
   adminEmail: string;
 };
@@ -55,6 +62,13 @@ const navigation = [
     section: "OPERATIONS",
   },
   {
+    label: "Shipping",
+    href: "/admin/shipping",
+    id: "shipping",
+    icon: Truck,
+    section: "OPERATIONS",
+  },
+  {
     label: "Inventory",
     href: "/admin#inventory",
     id: "inventory",
@@ -85,8 +99,6 @@ export default function AdminShell({
   function renderSidebar() {
     return (
       <div className="flex min-h-full flex-col bg-[#E8F1E5]">
-
-        {/* Brand */}
         <div className="border-b border-[#D6E4D2] px-5 py-6">
           <Link
             href="/admin"
@@ -104,7 +116,6 @@ export default function AdminShell({
           </Link>
         </div>
 
-        {/* Administrator profile */}
         <div className="mx-4 my-5 flex items-center gap-3 rounded-2xl border border-[#D9E7D5] bg-white/80 p-3 shadow-sm">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#79BD83] to-[#39875A] text-sm font-bold text-white shadow-sm">
             {initials || "A"}
@@ -126,7 +137,6 @@ export default function AdminShell({
           </div>
         </div>
 
-        {/* Navigation */}
         <nav className="flex-1 px-3 pb-5">
           {navigation.map((item, index) => {
             const Icon = item.icon;
@@ -155,9 +165,7 @@ export default function AdminShell({
                 >
                   <Icon size={18} strokeWidth={1.8} />
 
-                  <span className="flex-1">
-                    {item.label}
-                  </span>
+                  <span className="flex-1">{item.label}</span>
 
                   {active && (
                     <ChevronRight
@@ -171,7 +179,6 @@ export default function AdminShell({
           })}
         </nav>
 
-        {/* Store and logout */}
         <div className="border-t border-[#D6E4D2] p-4">
           <Link
             href="/"
@@ -180,9 +187,7 @@ export default function AdminShell({
           >
             <Store size={18} />
 
-            <span className="flex-1">
-              View Storefront
-            </span>
+            <span className="flex-1">View Storefront</span>
 
             <ArrowUpRight size={14} />
           </Link>
@@ -201,12 +206,10 @@ export default function AdminShell({
 
   return (
     <>
-      {/* Desktop Sidebar */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[260px] overflow-y-auto border-r border-[#D6E4D2] bg-[#E8F1E5] shadow-sm lg:block">
         {renderSidebar()}
       </aside>
 
-      {/* Mobile Topbar */}
       <header className="sticky top-0 z-40 flex h-[66px] items-center justify-between border-b border-[#D6E4D2] bg-[#F4F8F1] px-4 shadow-sm lg:hidden">
         <Link
           href="/admin"
@@ -232,7 +235,6 @@ export default function AdminShell({
         </div>
       </header>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-[100] lg:hidden">
           <button
@@ -259,11 +261,8 @@ export default function AdminShell({
         </div>
       )}
 
-      {/* Page Content */}
       <div className="min-h-screen min-w-0 lg:pl-[260px]">
-        <div className="min-w-0">
-          {children}
-        </div>
+        <div className="min-w-0">{children}</div>
       </div>
     </>
   );
