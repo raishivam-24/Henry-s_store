@@ -2,7 +2,9 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+
 import AdminShiprocketOrderPanel from "@/components/admin/AdminShiprocketOrderPanel";
+import AdminShiprocketFulfillmentPanel from "@/components/admin/AdminShiprocketFulfillmentPanel";
 
 import {
   Search,
@@ -17,7 +19,12 @@ import {
   ExternalLink,
   Loader2,
   AlertTriangle,
+  FileText,
 } from "lucide-react";
+
+// --------------------------------
+// Types
+// --------------------------------
 
 type OrderStatus =
   | "PLACED"
@@ -39,6 +46,20 @@ type ShipmentStatus =
   | "CANCELLED"
   | "EXCEPTION";
 
+type PickupRequestStatus =
+  | "NOT_REQUESTED"
+  | "REQUESTING"
+  | "REQUESTED"
+  | "FAILED"
+  | "UNKNOWN";
+
+type ManifestStatus =
+  | "NOT_GENERATED"
+  | "GENERATING"
+  | "GENERATED"
+  | "FAILED"
+  | "UNKNOWN";
+
 type ShipmentEvent = {
   status: ShipmentStatus;
   message?: string;
@@ -49,20 +70,35 @@ type ShipmentEvent = {
 type Shipment = {
   provider?: "MANUAL" | "SHIPROCKET";
   status?: ShipmentStatus;
+
   courierName?: string;
   awbCode?: string;
   trackingUrl?: string;
   shipmentId?: string;
   shiprocketOrderId?: string;
+
   pickupLocation?: string;
   pickupPostcode?: string;
+
   packageDetails?: {
     weight: number;
     length: number;
     breadth: number;
     height: number;
   };
+
   pickupScheduledAt?: string | null;
+
+  pickupRequestStatus?: PickupRequestStatus;
+  pickupRequestedAt?: string | null;
+  pickupReference?: string;
+  pickupRequestError?: string;
+
+  manifestStatus?: ManifestStatus;
+  manifestUrl?: string;
+  manifestGeneratedAt?: string | null;
+  manifestError?: string;
+
   events?: ShipmentEvent[];
 };
 
@@ -71,11 +107,13 @@ type ShipmentOrder = {
   orderStatus: OrderStatus;
   total: number;
   createdAt?: string;
+
   user?: {
     name?: string;
     email?: string;
     phone?: string;
   } | string;
+
   shippingAddress?: {
     name?: string;
     phone?: string;
@@ -84,6 +122,7 @@ type ShipmentOrder = {
     state?: string;
     pincode?: string;
   };
+
   shipment?: Shipment;
 };
 
@@ -99,29 +138,45 @@ type Summary = {
   needsShipment?: number;
   active?: number;
   delivered?: number;
+  activeShipments?: number;
+  deliveredShipments?: number;
 };
 
 type ApiResult = {
   success?: boolean;
   message?: string;
+
   shipments?: ShipmentOrder[];
+  orders?: ShipmentOrder[];
+
   order?: ShipmentOrder;
+
   pagination?: Pagination;
   summary?: Summary;
 };
 
-type Filter = "ALL" | "NEEDS_SHIPMENT" | "ACTIVE" | "DELIVERED";
+type Filter =
+  | "ALL"
+  | "NEEDS_SHIPMENT"
+  | "ACTIVE"
+  | "DELIVERED";
+
 type ModalMode = "CREATE" | "UPDATE";
+
+// --------------------------------
+// Constants
+// --------------------------------
 
 const FILTERS: { value: Filter; label: string }[] = [
   { value: "ALL", label: "All orders" },
   { value: "NEEDS_SHIPMENT", label: "Needs shipment" },
-  { value: "ACTIVE", label: "In transit / active" },
+  { value: "ACTIVE", label: "Active shipments" },
   { value: "DELIVERED", label: "Delivered" },
 ];
 
-// Keep these transitions aligned with the server-side shipment API.
-const NEXT_STATUSES: Partial<Record<ShipmentStatus, ShipmentStatus[]>> = {
+const NEXT_STATUSES: Partial<
+  Record<ShipmentStatus, ShipmentStatus[]>
+> = {
   READY_TO_SHIP: [
     "PICKUP_SCHEDULED",
     "PICKED_UP",
@@ -129,12 +184,14 @@ const NEXT_STATUSES: Partial<Record<ShipmentStatus, ShipmentStatus[]>> = {
     "CANCELLED",
     "EXCEPTION",
   ],
+
   PICKUP_SCHEDULED: [
     "PICKED_UP",
     "IN_TRANSIT",
     "CANCELLED",
     "EXCEPTION",
   ],
+
   PICKED_UP: [
     "IN_TRANSIT",
     "OUT_FOR_DELIVERY",
@@ -142,9 +199,26 @@ const NEXT_STATUSES: Partial<Record<ShipmentStatus, ShipmentStatus[]>> = {
     "RTO",
     "EXCEPTION",
   ],
-  IN_TRANSIT: ["OUT_FOR_DELIVERY", "DELIVERED", "RTO", "EXCEPTION"],
-  OUT_FOR_DELIVERY: ["DELIVERED", "RTO", "EXCEPTION"],
-  EXCEPTION: ["IN_TRANSIT", "OUT_FOR_DELIVERY", "RTO", "CANCELLED"],
+
+  IN_TRANSIT: [
+    "OUT_FOR_DELIVERY",
+    "DELIVERED",
+    "RTO",
+    "EXCEPTION",
+  ],
+
+  OUT_FOR_DELIVERY: [
+    "DELIVERED",
+    "RTO",
+    "EXCEPTION",
+  ],
+
+  EXCEPTION: [
+    "IN_TRANSIT",
+    "OUT_FOR_DELIVERY",
+    "RTO",
+    "CANCELLED",
+  ],
 };
 
 const EMPTY_PAGINATION: Pagination = {
@@ -153,6 +227,10 @@ const EMPTY_PAGINATION: Pagination = {
   total: 0,
   totalPages: 0,
 };
+
+// --------------------------------
+// Utility functions
+// --------------------------------
 
 const currency = (value: number) =>
   new Intl.NumberFormat("en-IN", {
@@ -176,7 +254,10 @@ function formatDate(value?: string | null) {
   if (!value) return "Not available";
 
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Not available";
+
+  if (Number.isNaN(date.getTime())) {
+    return "Not available";
+  }
 
   return new Intl.DateTimeFormat("en-IN", {
     day: "2-digit",
@@ -192,25 +273,34 @@ function shipmentStyle(status?: ShipmentStatus) {
   switch (status) {
     case "DELIVERED":
       return "bg-emerald-50 text-emerald-700 ring-emerald-100";
+
     case "CANCELLED":
     case "RTO":
     case "EXCEPTION":
       return "bg-red-50 text-red-700 ring-red-100";
+
     case "IN_TRANSIT":
     case "OUT_FOR_DELIVERY":
     case "PICKED_UP":
       return "bg-blue-50 text-blue-700 ring-blue-100";
+
     case "PICKUP_SCHEDULED":
       return "bg-violet-50 text-violet-700 ring-violet-100";
+
     case "READY_TO_SHIP":
       return "bg-amber-50 text-amber-700 ring-amber-100";
+
     default:
       return "bg-gray-100 text-gray-600 ring-gray-200";
   }
 }
 
 function customerName(order: ShipmentOrder) {
-  if (order.user && typeof order.user === "object" && order.user.name) {
+  if (
+    order.user &&
+    typeof order.user === "object" &&
+    order.user.name
+  ) {
     return order.user.name;
   }
 
@@ -218,7 +308,11 @@ function customerName(order: ShipmentOrder) {
 }
 
 function customerPhone(order: ShipmentOrder) {
-  if (order.user && typeof order.user === "object" && order.user.phone) {
+  if (
+    order.user &&
+    typeof order.user === "object" &&
+    order.user.phone
+  ) {
     return order.user.phone;
   }
 
@@ -228,13 +322,29 @@ function customerPhone(order: ShipmentOrder) {
 function isEligibleForShipment(order: ShipmentOrder) {
   return (
     order.orderStatus === "PROCESSING" &&
-    (!order.shipment?.status || order.shipment.status === "NOT_CREATED")
+    (
+      !order.shipment?.status ||
+      order.shipment.status === "NOT_CREATED"
+    )
   );
 }
 
+function isShiprocketManaged(order: ShipmentOrder) {
+  return (
+    order.shipment?.provider === "SHIPROCKET" &&
+    Boolean(order.shipment.shiprocketOrderId)
+  );
+}
+
+// --------------------------------
+// Main component
+// --------------------------------
+
 export default function AdminShipmentsManager() {
   const [orders, setOrders] = useState<ShipmentOrder[]>([]);
+
   const [filter, setFilter] = useState<Filter>("ALL");
+
   const [searchDraft, setSearchDraft] = useState("");
   const [search, setSearch] = useState("");
 
@@ -248,23 +358,31 @@ export default function AdminShipmentsManager() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // Manual shipment modal.
+  // Manual shipment dialog
   const [selected, setSelected] = useState<ShipmentOrder | null>(null);
-  const [modalMode, setModalMode] = useState<ModalMode | null>(null);
 
-  // Automated Shiprocket panel.
-  const [shiprocketOrderTarget, setShiprocketOrderTarget] =
-    useState<ShipmentOrder | null>(null);
+  const [modalMode, setModalMode] =
+    useState<ModalMode | null>(null);
 
   const [courierName, setCourierName] = useState("");
   const [awbCode, setAwbCode] = useState("");
   const [trackingUrl, setTrackingUrl] = useState("");
 
-  const [nextStatus, setNextStatus] = useState<ShipmentStatus | "">("");
+  const [nextStatus, setNextStatus] =
+    useState<ShipmentStatus | "">("");
+
   const [eventMessage, setEventMessage] = useState("");
 
+  // Automated Shiprocket order and AWB panel
+  const [shiprocketOrderTarget, setShiprocketOrderTarget] =
+    useState<ShipmentOrder | null>(null);
+
+  // Pickup and manifest panel
+  const [shiprocketFulfillmentTarget, setShiprocketFulfillmentTarget] =
+    useState<ShipmentOrder | null>(null);
+
   // --------------------------------
-  // Fetch shipments
+  // Fetch shipment list
   // --------------------------------
 
   const loadShipments = useCallback(async () => {
@@ -274,7 +392,8 @@ export default function AdminShipmentsManager() {
     try {
       const params = new URLSearchParams({
         page: String(pagination.page),
-        filter,
+        status: filter,
+        limit: "10",
       });
 
       if (search) {
@@ -293,14 +412,20 @@ export default function AdminShipmentsManager() {
       const result: ApiResult = await response.json();
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || "Unable to load shipments.");
+        throw new Error(
+          result.message || "Unable to load shipments."
+        );
       }
 
-      setOrders(
-        Array.isArray(result.shipments) ? result.shipments : []
-      );
+      // The current backend returns `orders`.
+      // `shipments` is retained as a compatibility fallback.
+      const receivedOrders = Array.isArray(result.orders)
+        ? result.orders
+        : Array.isArray(result.shipments)
+          ? result.shipments
+          : [];
 
-      setSummary(result.summary || {});
+      setOrders(receivedOrders);
 
       if (result.pagination) {
         setPagination((current) => ({
@@ -308,6 +433,26 @@ export default function AdminShipmentsManager() {
           ...result.pagination,
         }));
       }
+
+      setSummary({
+        total:
+          result.summary?.total ??
+          result.pagination?.total ??
+          0,
+
+        needsShipment:
+          result.summary?.needsShipment ?? 0,
+
+        active:
+          result.summary?.active ??
+          result.summary?.activeShipments ??
+          0,
+
+        delivered:
+          result.summary?.delivered ??
+          result.summary?.deliveredShipments ??
+          0,
+      });
     } catch (err) {
       setError(
         err instanceof Error
@@ -355,11 +500,14 @@ export default function AdminShipmentsManager() {
 
   function openCreate(order: ShipmentOrder) {
     setSelected(order);
+
     setCourierName("");
     setAwbCode("");
     setTrackingUrl("");
     setEventMessage("");
+
     setModalMode("CREATE");
+
     setNotice("");
     setError("");
   }
@@ -380,7 +528,9 @@ export default function AdminShipmentsManager() {
     setSelected(order);
     setNextStatus(allowed[0]);
     setEventMessage("");
+
     setModalMode("UPDATE");
+
     setNotice("");
     setError("");
   }
@@ -396,7 +546,9 @@ export default function AdminShipmentsManager() {
   // Create or update manual shipment
   // --------------------------------
 
-  async function submitShipment(event: FormEvent<HTMLFormElement>) {
+  async function submitShipment(
+    event: FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault();
 
     if (!selected || busy || !modalMode) return;
@@ -406,7 +558,7 @@ export default function AdminShipmentsManager() {
     setNotice("");
 
     try {
-      // The API requires an explicit action field.
+      // The backend explicitly requires an action property.
       const payload =
         modalMode === "CREATE"
           ? {
@@ -424,7 +576,9 @@ export default function AdminShipmentsManager() {
             };
 
       const response = await fetch(
-        `/api/admin/shipping/shipments/${encodeURIComponent(selected._id)}`,
+        `/api/admin/shipping/shipments/${encodeURIComponent(
+          selected._id
+        )}`,
         {
           method: "PATCH",
           credentials: "include",
@@ -439,14 +593,18 @@ export default function AdminShipmentsManager() {
       const result: ApiResult = await response.json();
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || "Unable to update shipment.");
+        throw new Error(
+          result.message || "Unable to update shipment."
+        );
       }
 
       setNotice(
         result.message ||
-          (modalMode === "CREATE"
-            ? "Manual shipment created successfully."
-            : "Shipment status updated successfully.")
+          (
+            modalMode === "CREATE"
+              ? "Manual shipment created successfully."
+              : "Shipment status updated successfully."
+          )
       );
 
       setSelected(null);
@@ -465,10 +623,55 @@ export default function AdminShipmentsManager() {
   }
 
   // --------------------------------
+  // Open Shiprocket order panel
+  // --------------------------------
+
+  function openShiprocketOrder(order: ShipmentOrder) {
+    setShiprocketOrderTarget(order);
+    setError("");
+    setNotice("");
+  }
+
+  function closeShiprocketOrder() {
+    setShiprocketOrderTarget(null);
+  }
+
+  // --------------------------------
+  // Open pickup and manifest panel
+  // --------------------------------
+
+  function openShiprocketFulfillment(order: ShipmentOrder) {
+    if (
+      order.shipment?.provider !== "SHIPROCKET" ||
+      !order.shipment.awbCode
+    ) {
+      setError(
+        "An assigned Shiprocket AWB is required before pickup and manifest actions."
+      );
+      return;
+    }
+
+    setShiprocketFulfillmentTarget(order);
+    setError("");
+    setNotice("");
+  }
+
+  function closeShiprocketFulfillment() {
+    setShiprocketFulfillmentTarget(null);
+  }
+
+  // --------------------------------
   // Pagination
   // --------------------------------
 
-  const totalPages = Math.max(1, pagination.totalPages);
+  const totalPages = Math.max(
+    1,
+    pagination.totalPages
+  );
+
+  // --------------------------------
+  // Main interface
+  // --------------------------------
 
   return (
     <main className="min-h-screen min-w-0 bg-[#f7f8f2] px-3 py-5 sm:px-5 sm:py-7 lg:px-8 lg:py-8">
@@ -486,8 +689,9 @@ export default function AdminShipmentsManager() {
             </h1>
 
             <p className="mt-2 max-w-xl text-xs leading-5 text-[#788478]">
-              Manage courier details, create Shiprocket orders and maintain
-              shipment progress for customer orders.
+              Manage courier details, create Shiprocket orders,
+              assign AWBs, request pickups and generate shipment
+              manifests.
             </p>
           </div>
 
@@ -541,7 +745,10 @@ export default function AdminShipmentsManager() {
                     {item.title}
                   </p>
 
-                  <Icon size={16} className="text-[#398878]" />
+                  <Icon
+                    size={16}
+                    className="text-[#398878]"
+                  />
                 </div>
 
                 <p className="mt-3 text-2xl font-bold text-[#20392e]">
@@ -562,7 +769,10 @@ export default function AdminShipmentsManager() {
         {/* Error notice */}
         {error && (
           <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-xs text-red-700">
-            <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+            <AlertTriangle
+              size={15}
+              className="mt-0.5 shrink-0"
+            />
             <p>{error}</p>
           </div>
         )}
@@ -624,7 +834,10 @@ export default function AdminShipmentsManager() {
           {/* Loading */}
           {loading ? (
             <div className="flex min-h-64 items-center justify-center gap-3 text-xs text-[#788478]">
-              <Loader2 size={18} className="animate-spin" />
+              <Loader2
+                size={18}
+                className="animate-spin"
+              />
               Loading shipments...
             </div>
           ) : orders.length === 0 ? (
@@ -639,8 +852,9 @@ export default function AdminShipmentsManager() {
               </h3>
 
               <p className="mt-1 max-w-sm text-xs leading-5 text-[#89968a]">
-                Orders matching this filter will appear here. A shipment can
-                be created once an order is being processed.
+                Orders matching this filter will appear here.
+                A shipment can be created once an order is being
+                processed.
               </p>
             </div>
           ) : (
@@ -651,20 +865,31 @@ export default function AdminShipmentsManager() {
                   const shipmentStatus =
                     order.shipment?.status || "NOT_CREATED";
 
-                  const canCreate = isEligibleForShipment(order);
+                  const canCreate =
+                    isEligibleForShipment(order);
 
                   const allowed =
                     NEXT_STATUSES[shipmentStatus] || [];
 
-                  // Only manually-managed shipments may be updated here.
                   const canUpdate =
                     order.shipment?.provider === "MANUAL" &&
                     Boolean(order.shipment?.status) &&
                     allowed.length > 0;
 
                   const hasShiprocketOrder =
-                    order.shipment?.provider === "SHIPROCKET" &&
-                    Boolean(order.shipment.shiprocketOrderId);
+                    isShiprocketManaged(order);
+
+                  const hasAssignedShiprocketAwb =
+                    hasShiprocketOrder &&
+                    Boolean(order.shipment?.awbCode);
+
+                  const pickupStatus =
+                    order.shipment?.pickupRequestStatus ||
+                    "NOT_REQUESTED";
+
+                  const manifestStatus =
+                    order.shipment?.manifestStatus ||
+                    "NOT_GENERATED";
 
                   return (
                     <article
@@ -700,7 +925,8 @@ export default function AdminShipmentsManager() {
                           </p>
 
                           <p className="mt-1 text-[10px] text-[#89968a]">
-                            {customerPhone(order) || "Phone unavailable"}
+                            {customerPhone(order) ||
+                              "Phone unavailable"}
                             {" · "}
                             {formatDate(order.createdAt)}
                           </p>
@@ -751,11 +977,24 @@ export default function AdminShipmentsManager() {
                           {order.shipment?.packageDetails && (
                             <p className="mt-2 text-[10px] text-[#89968a]">
                               Parcel:{" "}
-                              {order.shipment.packageDetails.weight} kg ·{" "}
+                              {order.shipment.packageDetails.weight} kg{" "}
+                              ·{" "}
                               {order.shipment.packageDetails.length} ×{" "}
                               {order.shipment.packageDetails.breadth} ×{" "}
                               {order.shipment.packageDetails.height} cm
                             </p>
+                          )}
+
+                          {hasShiprocketOrder && (
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              <span className="rounded-full bg-[#f1f5ef] px-2.5 py-1 text-[9px] font-semibold text-[#647568]">
+                                Pickup: {label(pickupStatus)}
+                              </span>
+
+                              <span className="rounded-full bg-[#f1f5ef] px-2.5 py-1 text-[9px] font-semibold text-[#647568]">
+                                Manifest: {label(manifestStatus)}
+                              </span>
+                            </div>
                           )}
                         </div>
 
@@ -768,7 +1007,7 @@ export default function AdminShipmentsManager() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  setShiprocketOrderTarget(order)
+                                  openShiprocketOrder(order)
                                 }
                                 className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl bg-[#247744] px-3.5 py-2 text-[10px] font-bold text-white transition hover:bg-[#1d6037]"
                               >
@@ -791,11 +1030,26 @@ export default function AdminShipmentsManager() {
                             <button
                               type="button"
                               onClick={() =>
-                                setShiprocketOrderTarget(order)
+                                openShiprocketOrder(order)
                               }
                               className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-[#dfe8dc] bg-white px-3.5 py-2 text-[10px] font-bold text-[#315b45] transition hover:bg-[#f0f6ed]"
                             >
-                              View courier options
+                              <Truck size={13} />
+                              Courier / AWB
+                            </button>
+                          )}
+
+                          {/* Pickup and manifest */}
+                          {hasAssignedShiprocketAwb && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openShiprocketFulfillment(order)
+                              }
+                              className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl bg-[#247744] px-3.5 py-2 text-[10px] font-bold text-white transition hover:bg-[#1d6037]"
+                            >
+                              <Package size={13} />
+                              Pickup & Manifest
                             </button>
                           )}
 
@@ -810,7 +1064,7 @@ export default function AdminShipmentsManager() {
                             </button>
                           )}
 
-                          {/* Tracking link */}
+                          {/* Tracking URL */}
                           {order.shipment?.trackingUrl && (
                             <a
                               href={order.shipment.trackingUrl}
@@ -818,7 +1072,21 @@ export default function AdminShipmentsManager() {
                               rel="noreferrer"
                               className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-[#dfe8dc] bg-white px-3.5 py-2 text-[10px] font-bold text-[#315b45] transition hover:bg-[#f0f6ed]"
                             >
-                              Track <ExternalLink size={12} />
+                              Track
+                              <ExternalLink size={12} />
+                            </a>
+                          )}
+
+                          {/* Manifest link */}
+                          {order.shipment?.manifestUrl && (
+                            <a
+                              href={order.shipment.manifestUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-[10px] font-bold text-emerald-800 transition hover:bg-emerald-100"
+                            >
+                              Manifest
+                              <FileText size={12} />
                             </a>
                           )}
                         </div>
@@ -832,22 +1100,26 @@ export default function AdminShipmentsManager() {
                               Latest update
                             </p>
 
-                            <p className="mt-1 text-[10px] text-[#536557]">
-                              {order.shipment.events[
-                                order.shipment.events.length - 1
-                              ]?.message ||
-                                label(
-                                  order.shipment.events[
-                                    order.shipment.events.length - 1
-                                  ]?.status
-                                )}
-                              {" · "}
-                              {formatDate(
+                            {(() => {
+                              const latestEvent =
                                 order.shipment.events[
                                   order.shipment.events.length - 1
-                                ]?.occurredAt
-                              )}
-                            </p>
+                                ];
+
+                              return (
+                                <p className="mt-1 text-[10px] text-[#536557]">
+                                  {latestEvent?.message ||
+                                    label(latestEvent?.status)}
+                                  {" · "}
+                                  {formatDate(
+                                    latestEvent?.occurredAt
+                                  )}
+                                  {latestEvent?.source
+                                    ? ` · ${latestEvent.source}`
+                                    : ""}
+                                </p>
+                              );
+                            })()}
                           </div>
                         )}
                     </article>
@@ -858,8 +1130,8 @@ export default function AdminShipmentsManager() {
               {/* Pagination */}
               <div className="flex flex-col gap-3 border-t border-[#edf0e9] px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[10px] text-[#89968a]">
-                  {pagination.total} orders · Page {pagination.page} of{" "}
-                  {totalPages}
+                  {pagination.total} orders · Page{" "}
+                  {pagination.page} of {totalPages}
                 </p>
 
                 <div className="flex gap-2">
@@ -883,7 +1155,10 @@ export default function AdminShipmentsManager() {
                     onClick={() =>
                       setPagination((current) => ({
                         ...current,
-                        page: Math.min(totalPages, current.page + 1),
+                        page: Math.min(
+                          totalPages,
+                          current.page + 1
+                        ),
                       }))
                     }
                     disabled={
@@ -901,7 +1176,10 @@ export default function AdminShipmentsManager() {
         </section>
       </div>
 
-      {/* Manual shipment dialog */}
+      {/* --------------------------------
+          Manual shipment dialog
+      -------------------------------- */}
+
       {selected && modalMode && (
         <div className="fixed inset-0 z-[120] flex items-end justify-center bg-[#173b2b]/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
           <button
@@ -946,13 +1224,16 @@ export default function AdminShipmentsManager() {
             </header>
 
             {/* Modal content */}
-            <form onSubmit={submitShipment} className="space-y-4 p-5">
+            <form
+              onSubmit={submitShipment}
+              className="space-y-4 p-5"
+            >
               {modalMode === "CREATE" ? (
                 <>
                   <div className="rounded-xl border border-amber-100 bg-amber-50 px-3 py-3 text-[10px] leading-5 text-amber-800">
-                    Enter the courier and AWB details from the courier
-                    booking. This records a manual shipment; it does not book
-                    a pickup with Shiprocket.
+                    Enter the courier and AWB details from the
+                    courier booking. This records a manual shipment;
+                    it does not book a pickup with Shiprocket.
                   </div>
 
                   <div>
@@ -1070,14 +1351,21 @@ export default function AdminShipmentsManager() {
                   disabled={
                     busy ||
                     (modalMode === "UPDATE" && !nextStatus) ||
-                    (modalMode === "CREATE" &&
-                      (courierName.trim().length < 2 ||
-                        awbCode.trim().length < 2))
+                    (
+                      modalMode === "CREATE" &&
+                      (
+                        courierName.trim().length < 2 ||
+                        awbCode.trim().length < 2
+                      )
+                    )
                   }
                   className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#247744] px-5 text-xs font-bold text-white hover:bg-[#1d6037] disabled:opacity-50"
                 >
                   {busy && (
-                    <Loader2 size={14} className="animate-spin" />
+                    <Loader2
+                      size={14}
+                      className="animate-spin"
+                    />
                   )}
 
                   {busy
@@ -1120,7 +1408,9 @@ export default function AdminShipmentsManager() {
 
                             <p className="mt-1 text-[9px] text-[#9aa498]">
                               {formatDate(event.occurredAt)}
-                              {event.source ? ` · ${event.source}` : ""}
+                              {event.source
+                                ? ` · ${event.source}`
+                                : ""}
                             </p>
                           </div>
                         </div>
@@ -1132,7 +1422,10 @@ export default function AdminShipmentsManager() {
         </div>
       )}
 
-      {/* Shiprocket order creation and courier options panel */}
+      {/* --------------------------------
+          Shiprocket order and AWB panel
+      -------------------------------- */}
+
       {shiprocketOrderTarget && (
         <AdminShiprocketOrderPanel
           orderId={shiprocketOrderTarget._id}
@@ -1145,8 +1438,60 @@ export default function AdminShipmentsManager() {
           existingPackageDetails={
             shiprocketOrderTarget.shipment?.packageDetails
           }
-          onClose={() => setShiprocketOrderTarget(null)}
+          onClose={closeShiprocketOrder}
           onOrderCreated={loadShipments}
+        />
+      )}
+
+      {/* --------------------------------
+          Shiprocket pickup and manifest panel
+      -------------------------------- */}
+
+      {shiprocketFulfillmentTarget?.shipment && (
+        <AdminShiprocketFulfillmentPanel
+          orderId={shiprocketFulfillmentTarget._id}
+
+          awbCode={shiprocketFulfillmentTarget.shipment.awbCode ?? ""}
+courierName={shiprocketFulfillmentTarget.shipment.courierName ?? ""}
+
+          pickupRequestStatus={
+            shiprocketFulfillmentTarget.shipment.pickupRequestStatus
+          }
+
+          pickupReference={
+            shiprocketFulfillmentTarget.shipment.pickupReference
+          }
+
+          pickupRequestedAt={
+            shiprocketFulfillmentTarget.shipment.pickupRequestedAt
+          }
+
+          pickupScheduledAt={
+            shiprocketFulfillmentTarget.shipment.pickupScheduledAt
+          }
+
+          pickupRequestError={
+            shiprocketFulfillmentTarget.shipment.pickupRequestError
+          }
+
+          manifestStatus={
+            shiprocketFulfillmentTarget.shipment.manifestStatus
+          }
+
+          manifestUrl={
+            shiprocketFulfillmentTarget.shipment.manifestUrl
+          }
+
+          manifestGeneratedAt={
+            shiprocketFulfillmentTarget.shipment.manifestGeneratedAt
+          }
+
+          manifestError={
+            shiprocketFulfillmentTarget.shipment.manifestError
+          }
+
+          onClose={closeShiprocketFulfillment}
+          onUpdated={loadShipments}
         />
       )}
     </main>

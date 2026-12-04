@@ -30,6 +30,20 @@ export type ShipmentStatus =
   | "CANCELLED"
   | "EXCEPTION";
 
+export type PickupRequestStatus =
+  | "NOT_REQUESTED"
+  | "REQUESTING"
+  | "REQUESTED"
+  | "FAILED"
+  | "UNKNOWN";
+
+export type ManifestStatus =
+  | "NOT_GENERATED"
+  | "GENERATING"
+  | "GENERATED"
+  | "FAILED"
+  | "UNKNOWN";
+
 export interface IShipmentEvent {
   status: ShipmentStatus;
   message: string;
@@ -56,6 +70,17 @@ export interface IShipment {
   pickupPostcode?: string;
   packageDetails?: IShipmentPackage;
   pickupScheduledAt?: Date | null;
+
+  pickupRequestStatus?: PickupRequestStatus;
+  pickupRequestedAt?: Date | null;
+  pickupReference?: string;
+  pickupRequestError?: string;
+
+  manifestStatus?: ManifestStatus;
+  manifestUrl?: string;
+  manifestGeneratedAt?: Date | null;
+  manifestError?: string;
+
   events: IShipmentEvent[];
 }
 
@@ -228,6 +253,63 @@ const ShipmentSchema = new Schema<IShipment>(
       type: Date,
       default: null,
     },
+
+    pickupRequestStatus: {
+      type: String,
+      enum: [
+        "NOT_REQUESTED",
+        "REQUESTING",
+        "REQUESTED",
+        "FAILED",
+        "UNKNOWN",
+      ],
+      default: "NOT_REQUESTED",
+    },
+    pickupRequestedAt: {
+      type: Date,
+      default: null,
+    },
+    pickupReference: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 200,
+    },
+    pickupRequestError: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 500,
+    },
+
+    manifestStatus: {
+      type: String,
+      enum: [
+        "NOT_GENERATED",
+        "GENERATING",
+        "GENERATED",
+        "FAILED",
+        "UNKNOWN",
+      ],
+      default: "NOT_GENERATED",
+    },
+    manifestUrl: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 1000,
+    },
+    manifestGeneratedAt: {
+      type: Date,
+      default: null,
+    },
+    manifestError: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 500,
+    },
+
     events: {
       type: [ShipmentEventSchema],
       default: [],
