@@ -1,9 +1,14 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
+
 import { connectDB } from "@/lib/db";
 import User from "@/models/User";
-import { createAuthToken, setAuthCookie } from "@/lib/auth";
+import {
+  createAuthToken,
+  setAuthCookie,
+  clearAuthCookie,
+} from "@/lib/auth";
 
 export const runtime = "nodejs";
 
@@ -31,10 +36,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Allow both customer and admin accounts.
-    // Never accept a role from the request body.
     const user = await User.findOne({ email }).select(
-      "+password name email role"
+      "+password name email role isBlocked"
     );
 
     if (!user) {
@@ -59,6 +62,19 @@ export async function POST(request: NextRequest) {
           message: "Invalid email or password.",
         },
         { status: 401 }
+      );
+    }
+
+    if (user.role === "customer" && user.isBlocked === true) {
+      await clearAuthCookie();
+
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Your account has been blocked. Please contact customer support.",
+        },
+        { status: 403 }
       );
     }
 
