@@ -37,6 +37,13 @@ export interface IShipmentEvent {
   occurredAt: Date;
 }
 
+export interface IShipmentPackage {
+  weight: number;
+  length: number;
+  breadth: number;
+  height: number;
+}
+
 export interface IShipment {
   provider: "MANUAL" | "SHIPROCKET";
   status: ShipmentStatus;
@@ -44,6 +51,10 @@ export interface IShipment {
   awbCode: string;
   trackingUrl: string;
   shipmentId: string;
+  shiprocketOrderId?: string;
+  pickupLocation?: string;
+  pickupPostcode?: string;
+  packageDetails?: IShipmentPackage;
   pickupScheduledAt?: Date | null;
   events: IShipmentEvent[];
 }
@@ -134,6 +145,16 @@ const ShipmentEventSchema = new Schema<IShipmentEvent>(
   { _id: false }
 );
 
+const ShipmentPackageSchema = new Schema<IShipmentPackage>(
+  {
+    weight: { type: Number, required: true, min: 0.001 },
+    length: { type: Number, required: true, min: 0.51 },
+    breadth: { type: Number, required: true, min: 0.51 },
+    height: { type: Number, required: true, min: 0.51 },
+  },
+  { _id: false }
+);
+
 const ShipmentSchema = new Schema<IShipment>(
   {
     provider: {
@@ -180,6 +201,28 @@ const ShipmentSchema = new Schema<IShipment>(
       default: "",
       trim: true,
       maxlength: 100,
+    },
+    shiprocketOrderId: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 100,
+    },
+    pickupLocation: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 100,
+    },
+    pickupPostcode: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 10,
+    },
+    packageDetails: {
+      type: ShipmentPackageSchema,
+      default: undefined,
     },
     pickupScheduledAt: {
       type: Date,

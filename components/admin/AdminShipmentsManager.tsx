@@ -2,6 +2,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import AdminShiprocketOrderPanel from "@/components/admin/AdminShiprocketOrderPanel";
+
 import {
   Search,
   RefreshCw,
@@ -9,18 +11,12 @@ import {
   Package,
   Clock3,
   CheckCircle2,
-  AlertTriangle,
-  Eye,
   ChevronLeft,
   ChevronRight,
   X,
-  MapPin,
-  Phone,
-  Loader2,
   ExternalLink,
-  Plus,
-  Save,
-  PackageCheck,
+  Loader2,
+  AlertTriangle,
 } from "lucide-react";
 
 type OrderStatus =
@@ -45,62 +41,50 @@ type ShipmentStatus =
 
 type ShipmentEvent = {
   status: ShipmentStatus;
-  message: string;
-  source: "MANUAL" | "SHIPROCKET";
-  occurredAt: string;
+  message?: string;
+  source?: "MANUAL" | "SHIPROCKET";
+  occurredAt?: string;
 };
 
 type Shipment = {
-  provider: "MANUAL" | "SHIPROCKET";
-  status: ShipmentStatus;
-  courierName: string;
-  awbCode: string;
-  trackingUrl: string;
-  shipmentId: string;
-  pickupScheduledAt: string | null;
-  events: ShipmentEvent[];
+  provider?: "MANUAL" | "SHIPROCKET";
+  status?: ShipmentStatus;
+  courierName?: string;
+  awbCode?: string;
+  trackingUrl?: string;
+  shipmentId?: string;
+  shiprocketOrderId?: string;
+  pickupLocation?: string;
+  pickupPostcode?: string;
+  packageDetails?: {
+    weight: number;
+    length: number;
+    breadth: number;
+    height: number;
+  };
+  pickupScheduledAt?: string | null;
+  events?: ShipmentEvent[];
 };
-
-type OrderItem = {
-  name: string;
-  quantity: number;
-  price: number;
-};
-
-type ShippingAddress = {
-  name: string;
-  phone: string;
-  addressLine: string;
-  city: string;
-  state: string;
-  pincode: string;
-};
-
-type Customer = {
-  _id?: string;
-  name?: string;
-  email?: string;
-  phone?: string;
-} | null;
 
 type ShipmentOrder = {
   _id: string;
-  user?: Customer | string;
-  items: OrderItem[];
-  shippingAddress: ShippingAddress;
-  total: number;
-  paymentMethod: "COD" | "ONLINE";
-  paymentStatus: "PENDING" | "PAID" | "FAILED";
   orderStatus: OrderStatus;
-  shipment: Shipment;
+  total: number;
   createdAt?: string;
-  updatedAt?: string;
-};
-
-type Summary = {
-  needsShipment: number;
-  activeShipments: number;
-  deliveredShipments: number;
+  user?: {
+    name?: string;
+    email?: string;
+    phone?: string;
+  } | string;
+  shippingAddress?: {
+    name?: string;
+    phone?: string;
+    addressLine?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
+  };
+  shipment?: Shipment;
 };
 
 type Pagination = {
@@ -110,37 +94,34 @@ type Pagination = {
   totalPages: number;
 };
 
+type Summary = {
+  total?: number;
+  needsShipment?: number;
+  active?: number;
+  delivered?: number;
+};
+
 type ApiResult = {
   success?: boolean;
   message?: string;
-  orders?: ShipmentOrder[];
+  shipments?: ShipmentOrder[];
   order?: ShipmentOrder;
-  summary?: Summary;
   pagination?: Pagination;
+  summary?: Summary;
 };
 
-type ShipmentFilter =
-  | "ALL"
-  | "NEEDS_SHIPMENT"
-  | "ACTIVE"
-  | "DELIVERED";
+type Filter = "ALL" | "NEEDS_SHIPMENT" | "ACTIVE" | "DELIVERED";
+type ModalMode = "CREATE" | "UPDATE";
 
-const EMPTY_SUMMARY: Summary = {
-  needsShipment: 0,
-  activeShipments: 0,
-  deliveredShipments: 0,
-};
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "ALL", label: "All orders" },
+  { value: "NEEDS_SHIPMENT", label: "Needs shipment" },
+  { value: "ACTIVE", label: "In transit / active" },
+  { value: "DELIVERED", label: "Delivered" },
+];
 
-const EMPTY_PAGINATION: Pagination = {
-  page: 1,
-  limit: 10,
-  total: 0,
-  totalPages: 0,
-};
-
-const NEXT_SHIPMENT_STATUSES: Partial<
-  Record<ShipmentStatus, ShipmentStatus[]>
-> = {
+// Keep these transitions aligned with the server-side shipment API.
+const NEXT_STATUSES: Partial<Record<ShipmentStatus, ShipmentStatus[]>> = {
   READY_TO_SHIP: [
     "PICKUP_SCHEDULED",
     "PICKED_UP",
@@ -161,52 +142,41 @@ const NEXT_SHIPMENT_STATUSES: Partial<
     "RTO",
     "EXCEPTION",
   ],
-  IN_TRANSIT: [
-    "OUT_FOR_DELIVERY",
-    "DELIVERED",
-    "RTO",
-    "EXCEPTION",
-  ],
-  OUT_FOR_DELIVERY: [
-    "DELIVERED",
-    "RTO",
-    "EXCEPTION",
-  ],
-  EXCEPTION: [
-    "IN_TRANSIT",
-    "OUT_FOR_DELIVERY",
-    "RTO",
-    "CANCELLED",
-  ],
+  IN_TRANSIT: ["OUT_FOR_DELIVERY", "DELIVERED", "RTO", "EXCEPTION"],
+  OUT_FOR_DELIVERY: ["DELIVERED", "RTO", "EXCEPTION"],
+  EXCEPTION: ["IN_TRANSIT", "OUT_FOR_DELIVERY", "RTO", "CANCELLED"],
 };
 
-const SHIPMENT_STATUS_LABELS: Record<ShipmentStatus, string> = {
-  NOT_CREATED: "Not created",
-  READY_TO_SHIP: "Ready to ship",
-  PICKUP_SCHEDULED: "Pickup scheduled",
-  PICKED_UP: "Picked up",
-  IN_TRANSIT: "In transit",
-  OUT_FOR_DELIVERY: "Out for delivery",
-  DELIVERED: "Delivered",
-  RTO: "Return to origin",
-  CANCELLED: "Cancelled",
-  EXCEPTION: "Exception",
+const EMPTY_PAGINATION: Pagination = {
+  page: 1,
+  limit: 10,
+  total: 0,
+  totalPages: 0,
 };
 
-function currency(value: number): string {
-  return new Intl.NumberFormat("en-IN", {
+const currency = (value: number) =>
+  new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
     maximumFractionDigits: 0,
   }).format(Number.isFinite(value) ? value : 0);
+
+function orderNumber(id: string) {
+  return id.slice(-8).toUpperCase();
 }
 
-function formatDate(value?: string | null): string {
-  if (!value) return "Date unavailable";
+function label(value?: string) {
+  return (value || "NOT CREATED")
+    .replaceAll("_", " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+function formatDate(value?: string | null) {
+  if (!value) return "Not available";
 
   const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) return "Date unavailable";
+  if (Number.isNaN(date.getTime())) return "Not available";
 
   return new Intl.DateTimeFormat("en-IN", {
     day: "2-digit",
@@ -218,120 +188,84 @@ function formatDate(value?: string | null): string {
   }).format(date);
 }
 
-function shortId(id: string): string {
-  return id.slice(-8).toUpperCase();
+function shipmentStyle(status?: ShipmentStatus) {
+  switch (status) {
+    case "DELIVERED":
+      return "bg-emerald-50 text-emerald-700 ring-emerald-100";
+    case "CANCELLED":
+    case "RTO":
+    case "EXCEPTION":
+      return "bg-red-50 text-red-700 ring-red-100";
+    case "IN_TRANSIT":
+    case "OUT_FOR_DELIVERY":
+    case "PICKED_UP":
+      return "bg-blue-50 text-blue-700 ring-blue-100";
+    case "PICKUP_SCHEDULED":
+      return "bg-violet-50 text-violet-700 ring-violet-100";
+    case "READY_TO_SHIP":
+      return "bg-amber-50 text-amber-700 ring-amber-100";
+    default:
+      return "bg-gray-100 text-gray-600 ring-gray-200";
+  }
 }
 
-function customerName(order: ShipmentOrder): string {
-  if (
-    order.user &&
-    typeof order.user === "object" &&
-    order.user.name
-  ) {
+function customerName(order: ShipmentOrder) {
+  if (order.user && typeof order.user === "object" && order.user.name) {
     return order.user.name;
   }
 
   return order.shippingAddress?.name || "Customer";
 }
 
-function customerEmail(order: ShipmentOrder): string {
-  if (
-    order.user &&
-    typeof order.user === "object" &&
-    order.user.email
-  ) {
-    return order.user.email;
+function customerPhone(order: ShipmentOrder) {
+  if (order.user && typeof order.user === "object" && order.user.phone) {
+    return order.user.phone;
   }
 
-  return "";
+  return order.shippingAddress?.phone || "";
 }
 
-function statusClasses(status: ShipmentStatus): string {
-  switch (status) {
-    case "DELIVERED":
-      return "bg-emerald-50 text-emerald-700";
-    case "CANCELLED":
-    case "RTO":
-    case "EXCEPTION":
-      return "bg-red-50 text-red-700";
-    case "IN_TRANSIT":
-    case "OUT_FOR_DELIVERY":
-    case "PICKED_UP":
-      return "bg-blue-50 text-blue-700";
-    case "PICKUP_SCHEDULED":
-      return "bg-violet-50 text-violet-700";
-    case "READY_TO_SHIP":
-      return "bg-teal-50 text-teal-700";
-    default:
-      return "bg-amber-50 text-amber-700";
-  }
-}
-
-function orderStatusClasses(status: OrderStatus): string {
-  switch (status) {
-    case "DELIVERED":
-      return "bg-emerald-50 text-emerald-700";
-    case "SHIPPED":
-      return "bg-blue-50 text-blue-700";
-    case "CANCELLED":
-      return "bg-red-50 text-red-700";
-    default:
-      return "bg-amber-50 text-amber-700";
-  }
-}
-
-function StatusPill({ status }: { status: ShipmentStatus }) {
+function isEligibleForShipment(order: ShipmentOrder) {
   return (
-    <span
-      className={`inline-flex rounded-full px-2.5 py-1.5 text-[9px] font-bold ${statusClasses(status)}`}
-    >
-      {SHIPMENT_STATUS_LABELS[status]}
-    </span>
+    order.orderStatus === "PROCESSING" &&
+    (!order.shipment?.status || order.shipment.status === "NOT_CREATED")
   );
-}
-
-function defaultShipment(): Shipment {
-  return {
-    provider: "MANUAL",
-    status: "NOT_CREATED",
-    courierName: "",
-    awbCode: "",
-    trackingUrl: "",
-    shipmentId: "",
-    pickupScheduledAt: null,
-    events: [],
-  };
 }
 
 export default function AdminShipmentsManager() {
   const [orders, setOrders] = useState<ShipmentOrder[]>([]);
-  const [summary, setSummary] = useState<Summary>(EMPTY_SUMMARY);
+  const [filter, setFilter] = useState<Filter>("ALL");
+  const [searchDraft, setSearchDraft] = useState("");
+  const [search, setSearch] = useState("");
+
   const [pagination, setPagination] =
     useState<Pagination>(EMPTY_PAGINATION);
 
-  const [filter, setFilter] = useState<ShipmentFilter>("ALL");
-  const [searchDraft, setSearchDraft] = useState("");
-  const [appliedSearch, setAppliedSearch] = useState("");
+  const [summary, setSummary] = useState<Summary>({});
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-
-  const [selectedOrder, setSelectedOrder] =
-    useState<ShipmentOrder | null>(null);
-
-  const [modalOpen, setModalOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [modalError, setModalError] = useState("");
+
+  // Manual shipment modal.
+  const [selected, setSelected] = useState<ShipmentOrder | null>(null);
+  const [modalMode, setModalMode] = useState<ModalMode | null>(null);
+
+  // Automated Shiprocket panel.
+  const [shiprocketOrderTarget, setShiprocketOrderTarget] =
+    useState<ShipmentOrder | null>(null);
 
   const [courierName, setCourierName] = useState("");
   const [awbCode, setAwbCode] = useState("");
   const [trackingUrl, setTrackingUrl] = useState("");
 
-  const [nextStatus, setNextStatus] =
-    useState<ShipmentStatus | "">("");
-
+  const [nextStatus, setNextStatus] = useState<ShipmentStatus | "">("");
   const [eventMessage, setEventMessage] = useState("");
+
+  // --------------------------------
+  // Fetch shipments
+  // --------------------------------
 
   const loadShipments = useCallback(async () => {
     setLoading(true);
@@ -340,12 +274,11 @@ export default function AdminShipmentsManager() {
     try {
       const params = new URLSearchParams({
         page: String(pagination.page),
-        limit: "10",
-        status: filter,
+        filter,
       });
 
-      if (appliedSearch) {
-        params.set("search", appliedSearch);
+      if (search) {
+        params.set("search", search);
       }
 
       const response = await fetch(
@@ -360,35 +293,41 @@ export default function AdminShipmentsManager() {
       const result: ApiResult = await response.json();
 
       if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || "Unable to load shipment records."
-        );
+        throw new Error(result.message || "Unable to load shipments.");
       }
 
       setOrders(
-        Array.isArray(result.orders) ? result.orders : []
+        Array.isArray(result.shipments) ? result.shipments : []
       );
-      setSummary(result.summary || EMPTY_SUMMARY);
-      setPagination((current) => ({
-        ...current,
-        ...(result.pagination || {}),
-      }));
+
+      setSummary(result.summary || {});
+
+      if (result.pagination) {
+        setPagination((current) => ({
+          ...current,
+          ...result.pagination,
+        }));
+      }
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : "Unable to load shipment records."
+          : "Unable to load shipments."
       );
     } finally {
       setLoading(false);
     }
-  }, [pagination.page, filter, appliedSearch]);
+  }, [pagination.page, filter, search]);
 
   useEffect(() => {
     void loadShipments();
   }, [loadShipments]);
 
-  function submitSearch(event: FormEvent<HTMLFormElement>) {
+  // --------------------------------
+  // Search and filters
+  // --------------------------------
+
+  function applySearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     setPagination((current) => ({
@@ -396,85 +335,96 @@ export default function AdminShipmentsManager() {
       page: 1,
     }));
 
-    setAppliedSearch(searchDraft.trim());
+    setSearch(searchDraft.trim());
   }
 
-  function changeFilter(value: ShipmentFilter) {
+  function changeFilter(value: Filter) {
     setFilter(value);
+
     setPagination((current) => ({
       ...current,
       page: 1,
     }));
+
     setNotice("");
   }
 
-  function openShipment(order: ShipmentOrder) {
-    const shipment = order.shipment || defaultShipment();
+  // --------------------------------
+  // Manual shipment modal
+  // --------------------------------
 
-    setSelectedOrder({
-      ...order,
-      shipment,
-    });
-
-    setCourierName(shipment.courierName || "");
-    setAwbCode(shipment.awbCode || "");
-    setTrackingUrl(shipment.trackingUrl || "");
-    setNextStatus("");
+  function openCreate(order: ShipmentOrder) {
+    setSelected(order);
+    setCourierName("");
+    setAwbCode("");
+    setTrackingUrl("");
     setEventMessage("");
-    setModalError("");
-    setModalOpen(true);
+    setModalMode("CREATE");
+    setNotice("");
+    setError("");
+  }
+
+  function openUpdate(order: ShipmentOrder) {
+    const currentStatus = order.shipment?.status;
+
+    if (!currentStatus) return;
+
+    if (order.shipment?.provider !== "MANUAL") {
+      return;
+    }
+
+    const allowed = NEXT_STATUSES[currentStatus] || [];
+
+    if (allowed.length === 0) return;
+
+    setSelected(order);
+    setNextStatus(allowed[0]);
+    setEventMessage("");
+    setModalMode("UPDATE");
+    setNotice("");
+    setError("");
   }
 
   function closeModal() {
     if (busy) return;
 
-    setModalOpen(false);
-    setSelectedOrder(null);
-    setModalError("");
+    setSelected(null);
+    setModalMode(null);
   }
 
-  const availableStatuses = selectedOrder
-    ? NEXT_SHIPMENT_STATUSES[
-        selectedOrder.shipment.status
-      ] || []
-    : [];
+  // --------------------------------
+  // Create or update manual shipment
+  // --------------------------------
 
-  async function submitShipmentAction(
-    event: FormEvent<HTMLFormElement>
-  ) {
+  async function submitShipment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!selectedOrder || busy) return;
+    if (!selected || busy || !modalMode) return;
 
     setBusy(true);
-    setModalError("");
+    setError("");
     setNotice("");
 
-    const isCreate =
-      selectedOrder.shipment.status === "NOT_CREATED";
-
-    const payload = isCreate
-      ? {
-          action: "create",
-          courierName,
-          awbCode,
-          trackingUrl,
-        }
-      : {
-          action: "update",
-          status: nextStatus,
-          message: eventMessage,
-        };
-
-    if (!isCreate && !nextStatus) {
-      setModalError("Select the next shipment status.");
-      setBusy(false);
-      return;
-    }
-
     try {
+      // The API requires an explicit action field.
+      const payload =
+        modalMode === "CREATE"
+          ? {
+              action: "create",
+              courierName: courierName.trim(),
+              awbCode: awbCode.trim(),
+              ...(trackingUrl.trim()
+                ? { trackingUrl: trackingUrl.trim() }
+                : {}),
+            }
+          : {
+              action: "update",
+              status: nextStatus,
+              message: eventMessage.trim(),
+            };
+
       const response = await fetch(
-        `/api/admin/shipping/shipments/${selectedOrder._id}`,
+        `/api/admin/shipping/shipments/${encodeURIComponent(selected._id)}`,
         {
           method: "PATCH",
           credentials: "include",
@@ -488,83 +438,56 @@ export default function AdminShipmentsManager() {
 
       const result: ApiResult = await response.json();
 
-      if (!response.ok || !result.success || !result.order) {
-        throw new Error(
-          result.message || "Unable to save shipment details."
-        );
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Unable to update shipment.");
       }
 
-      const savedOrder = {
-        ...result.order,
-        shipment: result.order.shipment || defaultShipment(),
-      };
-
-      setSelectedOrder(savedOrder);
-      setCourierName(savedOrder.shipment.courierName || "");
-      setAwbCode(savedOrder.shipment.awbCode || "");
-      setTrackingUrl(savedOrder.shipment.trackingUrl || "");
-      setNextStatus("");
-      setEventMessage("");
       setNotice(
-        result.message || "Shipment information saved."
+        result.message ||
+          (modalMode === "CREATE"
+            ? "Manual shipment created successfully."
+            : "Shipment status updated successfully.")
       );
+
+      setSelected(null);
+      setModalMode(null);
 
       await loadShipments();
     } catch (err) {
-      setModalError(
+      setError(
         err instanceof Error
           ? err.message
-          : "Unable to save shipment details."
+          : "Unable to update shipment."
       );
     } finally {
       setBusy(false);
     }
   }
 
-  const cards = [
-    {
-      label: "Awaiting shipment",
-      value: summary.needsShipment,
-      description: "Orders in processing",
-      icon: Package,
-      iconClass: "bg-amber-50 text-amber-700",
-    },
-    {
-      label: "Active shipments",
-      value: summary.activeShipments,
-      description: "Pickup to delivery",
-      icon: Truck,
-      iconClass: "bg-blue-50 text-blue-700",
-    },
-    {
-      label: "Delivered",
-      value: summary.deliveredShipments,
-      description: "Marked as delivered",
-      icon: CheckCircle2,
-      iconClass: "bg-emerald-50 text-emerald-700",
-    },
-  ];
+  // --------------------------------
+  // Pagination
+  // --------------------------------
 
-  const currentPage = pagination.page;
   const totalPages = Math.max(1, pagination.totalPages);
 
   return (
-    <main className="min-h-screen min-w-0 bg-[#F7F8F4] px-3 py-6 sm:px-6 lg:px-8">
+    <main className="min-h-screen min-w-0 bg-[#f7f8f2] px-3 py-5 sm:px-5 sm:py-7 lg:px-8 lg:py-8">
       <div className="mx-auto max-w-[1450px]">
+
         {/* Header */}
-        <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#398878]">
-              Workspace / Fulfillment
+              Workspace / Operations
             </p>
 
-            <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#20392E] sm:text-3xl">
+            <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#20392e] sm:text-3xl">
               Shipment Management
             </h1>
 
-            <p className="mt-2 max-w-2xl text-xs leading-6 text-[#788478] sm:text-sm">
-              Prepare orders, record courier details and maintain
-              customer shipment updates.
+            <p className="mt-2 max-w-xl text-xs leading-5 text-[#788478]">
+              Manage courier details, create Shiprocket orders and maintain
+              shipment progress for customer orders.
             </p>
           </div>
 
@@ -572,7 +495,7 @@ export default function AdminShipmentsManager() {
             type="button"
             onClick={() => void loadShipments()}
             disabled={loading}
-            className="inline-flex min-h-10 items-center justify-center gap-2 self-start rounded-xl border border-[#DFE8DC] bg-white px-4 py-2 text-xs font-semibold text-[#315B45] shadow-sm transition hover:border-[#398878] disabled:opacity-50 sm:self-auto"
+            className="inline-flex min-h-10 items-center justify-center gap-2 self-start rounded-xl border border-[#dfe8dc] bg-white px-4 text-xs font-bold text-[#315b45] transition hover:bg-[#f0f6ed] disabled:opacity-50 sm:self-auto"
           >
             <RefreshCw
               size={14}
@@ -582,425 +505,408 @@ export default function AdminShipmentsManager() {
           </button>
         </div>
 
-        {/* Manual tracking notice */}
-        <div className="mb-6 flex items-start gap-3 rounded-2xl border border-[#E7DDBA] bg-[#FFFAEA] p-4">
-          <AlertTriangle
-            size={18}
-            className="mt-0.5 shrink-0 text-[#9B762E]"
-          />
-
-          <div>
-            <p className="text-xs font-bold text-[#765B25]">
-              Manual shipment updates
-            </p>
-
-            <p className="mt-1 text-[11px] leading-5 text-[#8A7548]">
-              Shiprocket credentials are not configured yet. Courier,
-              AWB and status details entered here are manual records,
-              not live carrier updates.
-            </p>
-          </div>
-        </div>
-
         {/* Summary cards */}
-        <section className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {cards.map((card) => {
-            const Icon = card.icon;
+        <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[
+            {
+              title: "Total orders",
+              value: summary.total ?? pagination.total,
+              icon: Package,
+            },
+            {
+              title: "Needs shipment",
+              value: summary.needsShipment ?? 0,
+              icon: Clock3,
+            },
+            {
+              title: "Active shipments",
+              value: summary.active ?? 0,
+              icon: Truck,
+            },
+            {
+              title: "Delivered",
+              value: summary.delivered ?? 0,
+              icon: CheckCircle2,
+            },
+          ].map((item) => {
+            const Icon = item.icon;
 
             return (
-              <article
-                key={card.label}
-                className="rounded-2xl border border-[#E5EAE1] bg-white p-5 shadow-[0_3px_14px_rgba(35,61,42,0.035)]"
+              <div
+                key={item.title}
+                className="rounded-2xl border border-[#e5ebe1] bg-white p-4 shadow-sm"
               >
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-medium text-[#829083]">
-                      {card.label}
-                    </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[10px] font-semibold text-[#89968a]">
+                    {item.title}
+                  </p>
 
-                    <p className="mt-3 text-2xl font-bold text-[#20392E]">
-                      {card.value.toLocaleString("en-IN")}
-                    </p>
-
-                    <p className="mt-1 text-[10px] text-[#91A092]">
-                      {card.description}
-                    </p>
-                  </div>
-
-                  <div
-                    className={`flex h-11 w-11 items-center justify-center rounded-xl ${card.iconClass}`}
-                  >
-                    <Icon size={20} />
-                  </div>
+                  <Icon size={16} className="text-[#398878]" />
                 </div>
-              </article>
+
+                <p className="mt-3 text-2xl font-bold text-[#20392e]">
+                  {item.value}
+                </p>
+              </div>
             );
           })}
-        </section>
+        </div>
 
+        {/* Success notice */}
         {notice && (
-          <div className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
-            <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
+          <div className="mb-4 rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
             {notice}
           </div>
         )}
 
+        {/* Error notice */}
         {error && (
           <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-xs text-red-700">
-            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-            <span className="flex-1">{error}</span>
-
-            <button
-              type="button"
-              onClick={() => void loadShipments()}
-              className="font-bold underline"
-            >
-              Retry
-            </button>
+            <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+            <p>{error}</p>
           </div>
         )}
 
-        {/* Filters */}
-        <section className="mb-5 rounded-2xl border border-[#E5EAE1] bg-white p-4 shadow-sm">
-          <form
-            onSubmit={submitSearch}
-            className="flex flex-col gap-2 sm:flex-row"
-          >
-            <div className="relative min-w-0 flex-1">
-              <Search
-                size={16}
-                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A195]"
-              />
+        {/* Shipment table */}
+        <section className="overflow-hidden rounded-2xl border border-[#e5ebe1] bg-white shadow-sm">
 
-              <input
-                value={searchDraft}
-                onChange={(event) =>
-                  setSearchDraft(event.target.value)
-                }
-                placeholder="Search order ID, customer, email or phone..."
-                className="min-h-11 w-full rounded-xl border border-[#E1E8DF] bg-[#FAFCF9] py-2.5 pl-10 pr-3 text-xs text-[#263B32] outline-none transition placeholder:text-[#9BA69A] focus:border-[#398878] focus:ring-4 focus:ring-[#398878]/10"
-              />
-            </div>
+          {/* Search and filters */}
+          <div className="border-b border-[#edf0e9] p-4 sm:p-5">
+            <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
 
-            <button
-              type="submit"
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#247744] px-5 text-xs font-semibold text-white transition hover:bg-[#1D6037]"
-            >
-              <Search size={14} />
-              Search
-            </button>
-          </form>
+              <div className="flex flex-wrap gap-2">
+                {FILTERS.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    onClick={() => changeFilter(item.value)}
+                    className={`rounded-full px-3.5 py-2 text-[10px] font-bold transition ${
+                      filter === item.value
+                        ? "bg-[#247744] text-white"
+                        : "border border-[#e4eae1] bg-white text-[#657568] hover:bg-[#f2f6ef]"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
 
-          <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-            {(
-              [
-                "ALL",
-                "NEEDS_SHIPMENT",
-                "ACTIVE",
-                "DELIVERED",
-              ] as ShipmentFilter[]
-            ).map((item) => {
-              const active = filter === item;
+              <form
+                onSubmit={applySearch}
+                className="flex w-full gap-2 xl:max-w-sm"
+              >
+                <div className="relative min-w-0 flex-1">
+                  <Search
+                    size={15}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[#98a397]"
+                  />
 
-              const labels: Record<ShipmentFilter, string> = {
-                ALL: "All eligible orders",
-                NEEDS_SHIPMENT: "Needs shipment",
-                ACTIVE: "Active shipments",
-                DELIVERED: "Delivered",
-              };
+                  <input
+                    value={searchDraft}
+                    onChange={(event) =>
+                      setSearchDraft(event.target.value)
+                    }
+                    placeholder="Search order ID or customer..."
+                    className="h-10 w-full rounded-xl border border-[#e2e9df] bg-[#fbfcfa] pl-9 pr-3 text-xs text-[#20392e] outline-none transition focus:border-[#398878]"
+                  />
+                </div>
 
-              return (
                 <button
-                  key={item}
-                  type="button"
-                  onClick={() => changeFilter(item)}
-                  aria-pressed={active}
-                  className={`shrink-0 rounded-full px-3.5 py-2 text-[10px] font-bold transition ${
-                    active
-                      ? "bg-[#247744] text-white shadow-sm"
-                      : "bg-[#F1F5EF] text-[#536557] hover:bg-[#E4EEE1]"
-                  }`}
+                  type="submit"
+                  className="h-10 rounded-xl bg-[#20392e] px-4 text-xs font-bold text-white hover:bg-[#315b45]"
                 >
-                  {labels[item]}
+                  Search
                 </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Shipments table and mobile cards */}
-        <section className="overflow-hidden rounded-2xl border border-[#E5EAE1] bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EDF0EA] px-4 py-4 sm:px-5">
-            <div>
-              <h2 className="text-sm font-bold text-[#20392E]">
-                Shipment records
-              </h2>
-
-              <p className="mt-1 text-[10px] text-[#929D91]">
-                {pagination.total.toLocaleString("en-IN")} matching
-                orders
-              </p>
+              </form>
             </div>
-
-            <span className="rounded-full bg-[#F1F5EF] px-3 py-1.5 text-[9px] font-bold text-[#65806A]">
-              {filter === "ALL"
-                ? "All eligible orders"
-                : filter === "NEEDS_SHIPMENT"
-                  ? "Awaiting shipment"
-                  : filter === "ACTIVE"
-                    ? "Active shipments"
-                    : "Delivered"}
-            </span>
           </div>
 
+          {/* Loading */}
           {loading ? (
-            <div className="flex min-h-64 items-center justify-center gap-3 text-sm text-[#647568]">
-              <Loader2 size={20} className="animate-spin" />
-              Loading shipment records...
+            <div className="flex min-h-64 items-center justify-center gap-3 text-xs text-[#788478]">
+              <Loader2 size={18} className="animate-spin" />
+              Loading shipments...
             </div>
           ) : orders.length === 0 ? (
+            /* Empty state */
             <div className="flex min-h-64 flex-col items-center justify-center px-5 text-center">
-              <PackageCheck size={32} className="text-[#9EAD9E]" />
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#eef5eb] text-[#398878]">
+                <Truck size={25} />
+              </div>
 
-              <h3 className="mt-4 text-sm font-bold text-[#36513D]">
-                No shipment records found
+              <h3 className="mt-4 text-sm font-bold text-[#20392e]">
+                No orders found
               </h3>
 
-              <p className="mt-2 max-w-sm text-xs leading-5 text-[#89958B]">
-                Orders will appear here once they reach Processing.
-                Try another filter or refresh the list.
+              <p className="mt-1 max-w-sm text-xs leading-5 text-[#89968a]">
+                Orders matching this filter will appear here. A shipment can
+                be created once an order is being processed.
               </p>
             </div>
           ) : (
             <>
-              {/* Mobile cards */}
-              <div className="divide-y divide-[#EDF0EA] md:hidden">
+              {/* Order rows */}
+              <div className="divide-y divide-[#edf0e9]">
                 {orders.map((order) => {
-                  const shipment =
-                    order.shipment || defaultShipment();
+                  const shipmentStatus =
+                    order.shipment?.status || "NOT_CREATED";
+
+                  const canCreate = isEligibleForShipment(order);
+
+                  const allowed =
+                    NEXT_STATUSES[shipmentStatus] || [];
+
+                  // Only manually-managed shipments may be updated here.
+                  const canUpdate =
+                    order.shipment?.provider === "MANUAL" &&
+                    Boolean(order.shipment?.status) &&
+                    allowed.length > 0;
+
+                  const hasShiprocketOrder =
+                    order.shipment?.provider === "SHIPROCKET" &&
+                    Boolean(order.shipment.shiprocketOrderId);
 
                   return (
-                    <article key={order._id} className="p-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-[#247744]">
-                            Order #{shortId(order._id)}
-                          </p>
+                    <article
+                      key={order._id}
+                      className="p-4 transition hover:bg-[#fbfcfa] sm:p-5"
+                    >
+                      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
 
-                          <p className="mt-1 truncate text-xs font-semibold text-[#294333]">
+                        {/* Order details */}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-xs font-bold text-[#20392e]">
+                              Order #{orderNumber(order._id)}
+                            </p>
+
+                            <span
+                              className={`inline-flex rounded-full px-2.5 py-1 text-[9px] font-bold uppercase ring-1 ring-inset ${shipmentStyle(
+                                shipmentStatus
+                              )}`}
+                            >
+                              {label(shipmentStatus)}
+                            </span>
+
+                            {order.shipment?.provider && (
+                              <span className="rounded-full bg-[#f1f5ef] px-2.5 py-1 text-[9px] font-bold text-[#647568]">
+                                {order.shipment.provider}
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="mt-2 text-xs font-semibold text-[#315b45]">
                             {customerName(order)}
                           </p>
 
-                          <p className="mt-1 truncate text-[10px] text-[#929D91]">
-                            {customerEmail(order) ||
-                              order.shippingAddress?.phone}
+                          <p className="mt-1 text-[10px] text-[#89968a]">
+                            {customerPhone(order) || "Phone unavailable"}
+                            {" · "}
+                            {formatDate(order.createdAt)}
                           </p>
+
+                          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-[10px] text-[#788478]">
+                            <span>
+                              Order status:{" "}
+                              <strong className="text-[#536557]">
+                                {label(order.orderStatus)}
+                              </strong>
+                            </span>
+
+                            <span>
+                              Amount:{" "}
+                              <strong className="text-[#536557]">
+                                {currency(order.total)}
+                              </strong>
+                            </span>
+
+                            {order.shipment?.courierName && (
+                              <span>
+                                Courier:{" "}
+                                <strong className="text-[#536557]">
+                                  {order.shipment.courierName}
+                                </strong>
+                              </span>
+                            )}
+
+                            {order.shipment?.awbCode && (
+                              <span>
+                                AWB:{" "}
+                                <strong className="text-[#536557]">
+                                  {order.shipment.awbCode}
+                                </strong>
+                              </span>
+                            )}
+
+                            {order.shipment?.shiprocketOrderId && (
+                              <span>
+                                Shiprocket ID:{" "}
+                                <strong className="text-[#536557]">
+                                  {order.shipment.shiprocketOrderId}
+                                </strong>
+                              </span>
+                            )}
+                          </div>
+
+                          {order.shipment?.packageDetails && (
+                            <p className="mt-2 text-[10px] text-[#89968a]">
+                              Parcel:{" "}
+                              {order.shipment.packageDetails.weight} kg ·{" "}
+                              {order.shipment.packageDetails.length} ×{" "}
+                              {order.shipment.packageDetails.breadth} ×{" "}
+                              {order.shipment.packageDetails.height} cm
+                            </p>
+                          )}
                         </div>
 
-                        <span className="shrink-0 text-xs font-bold text-[#294333]">
-                          {currency(order.total)}
-                        </span>
+                        {/* Actions */}
+                        <div className="flex flex-wrap gap-2 xl:justify-end">
+
+                          {/* New shipment */}
+                          {canCreate && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setShiprocketOrderTarget(order)
+                                }
+                                className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl bg-[#247744] px-3.5 py-2 text-[10px] font-bold text-white transition hover:bg-[#1d6037]"
+                              >
+                                <Truck size={13} />
+                                Create with Shiprocket
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => openCreate(order)}
+                                className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-[#dfe8dc] bg-white px-3.5 py-2 text-[10px] font-bold text-[#315b45] transition hover:bg-[#f0f6ed]"
+                              >
+                                Manual shipment
+                              </button>
+                            </>
+                          )}
+
+                          {/* Existing Shiprocket order */}
+                          {hasShiprocketOrder && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShiprocketOrderTarget(order)
+                              }
+                              className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-[#dfe8dc] bg-white px-3.5 py-2 text-[10px] font-bold text-[#315b45] transition hover:bg-[#f0f6ed]"
+                            >
+                              View courier options
+                            </button>
+                          )}
+
+                          {/* Manual shipment status */}
+                          {canUpdate && (
+                            <button
+                              type="button"
+                              onClick={() => openUpdate(order)}
+                              className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-[#dfe8dc] bg-white px-3.5 py-2 text-[10px] font-bold text-[#315b45] transition hover:bg-[#f0f6ed]"
+                            >
+                              Update status
+                            </button>
+                          )}
+
+                          {/* Tracking link */}
+                          {order.shipment?.trackingUrl && (
+                            <a
+                              href={order.shipment.trackingUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-[#dfe8dc] bg-white px-3.5 py-2 text-[10px] font-bold text-[#315b45] transition hover:bg-[#f0f6ed]"
+                            >
+                              Track <ExternalLink size={12} />
+                            </a>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <StatusPill status={shipment.status} />
+                      {/* Latest shipment update */}
+                      {order.shipment?.events &&
+                        order.shipment.events.length > 0 && (
+                          <div className="mt-4 border-t border-[#edf0e9] pt-3">
+                            <p className="text-[9px] font-bold uppercase tracking-wide text-[#89968a]">
+                              Latest update
+                            </p>
 
-                        <span
-                          className={`rounded-full px-2.5 py-1.5 text-[9px] font-bold ${orderStatusClasses(
-                            order.orderStatus
-                          )}`}
-                        >
-                          Order: {order.orderStatus}
-                        </span>
-                      </div>
-
-                      <div className="mt-3 rounded-xl bg-[#F8FAF6] p-3">
-                        <p className="text-[10px] text-[#879487]">
-                          Courier
-                        </p>
-
-                        <p className="mt-1 text-xs font-semibold text-[#36513D]">
-                          {shipment.courierName || "Not assigned"}
-                        </p>
-
-                        <p className="mt-2 text-[10px] text-[#879487]">
-                          AWB / Tracking number
-                        </p>
-
-                        <p className="mt-1 break-all text-xs font-semibold text-[#36513D]">
-                          {shipment.awbCode || "Not available"}
-                        </p>
-                      </div>
-
-                      <div className="mt-3 flex items-center justify-between gap-3">
-                        <span className="text-[10px] text-[#929D91]">
-                          {formatDate(order.createdAt)}
-                        </span>
-
-                        <button
-                          type="button"
-                          onClick={() => openShipment(order)}
-                          className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-[#247744] px-3 py-2 text-[10px] font-bold text-white transition hover:bg-[#1D6037]"
-                        >
-                          <Eye size={13} />
-                          Manage shipment
-                        </button>
-                      </div>
+                            <p className="mt-1 text-[10px] text-[#536557]">
+                              {order.shipment.events[
+                                order.shipment.events.length - 1
+                              ]?.message ||
+                                label(
+                                  order.shipment.events[
+                                    order.shipment.events.length - 1
+                                  ]?.status
+                                )}
+                              {" · "}
+                              {formatDate(
+                                order.shipment.events[
+                                  order.shipment.events.length - 1
+                                ]?.occurredAt
+                              )}
+                            </p>
+                          </div>
+                        )}
                     </article>
                   );
                 })}
               </div>
 
-              {/* Desktop table */}
-              <div className="hidden overflow-x-auto md:block">
-                <table className="w-full min-w-[1050px] text-left">
-                  <thead className="bg-[#F8FAF6] text-[9px] font-bold uppercase tracking-wider text-[#89968A]">
-                    <tr>
-                      <th className="px-5 py-4">Order</th>
-                      <th className="px-5 py-4">Customer</th>
-                      <th className="px-5 py-4">Courier / AWB</th>
-                      <th className="px-5 py-4">Shipment status</th>
-                      <th className="px-5 py-4">Order status</th>
-                      <th className="px-5 py-4">Amount</th>
-                      <th className="px-5 py-4">Date</th>
-                      <th className="px-5 py-4 text-right">Action</th>
-                    </tr>
-                  </thead>
+              {/* Pagination */}
+              <div className="flex flex-col gap-3 border-t border-[#edf0e9] px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-[10px] text-[#89968a]">
+                  {pagination.total} orders · Page {pagination.page} of{" "}
+                  {totalPages}
+                </p>
 
-                  <tbody className="divide-y divide-[#EDF0EA]">
-                    {orders.map((order) => {
-                      const shipment =
-                        order.shipment || defaultShipment();
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPagination((current) => ({
+                        ...current,
+                        page: Math.max(1, current.page - 1),
+                      }))
+                    }
+                    disabled={pagination.page <= 1 || loading}
+                    className="inline-flex h-9 items-center gap-1 rounded-full border border-[#e1e8df] px-3 text-[10px] font-semibold text-[#536557] hover:bg-[#f1f5ef] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronLeft size={14} />
+                    Previous
+                  </button>
 
-                      return (
-                        <tr
-                          key={order._id}
-                          className="transition hover:bg-[#FAFCF8]"
-                        >
-                          <td className="px-5 py-4">
-                            <p className="text-xs font-bold text-[#247744]">
-                              #{shortId(order._id)}
-                            </p>
-                            <p className="mt-1 text-[9px] text-[#929D91]">
-                              {order.items?.length || 0} item(s)
-                            </p>
-                          </td>
-
-                          <td className="px-5 py-4">
-                            <p className="max-w-[160px] truncate text-xs font-semibold text-[#294333]">
-                              {customerName(order)}
-                            </p>
-                            <p className="mt-1 max-w-[170px] truncate text-[10px] text-[#929D91]">
-                              {customerEmail(order) ||
-                                order.shippingAddress?.phone}
-                            </p>
-                          </td>
-
-                          <td className="px-5 py-4">
-                            <p className="max-w-[145px] truncate text-xs font-semibold text-[#36513D]">
-                              {shipment.courierName || "Not assigned"}
-                            </p>
-                            <p className="mt-1 max-w-[145px] truncate text-[10px] text-[#929D91]">
-                              {shipment.awbCode || "No AWB"}
-                            </p>
-                            {shipment.provider === "MANUAL" &&
-                              shipment.status !== "NOT_CREATED" && (
-                                <span className="mt-1 inline-flex rounded-full bg-[#F1F4EF] px-2 py-0.5 text-[8px] font-bold text-[#718071]">
-                                  MANUAL
-                                </span>
-                              )}
-                          </td>
-
-                          <td className="px-5 py-4">
-                            <StatusPill status={shipment.status} />
-                          </td>
-
-                          <td className="px-5 py-4">
-                            <span
-                              className={`rounded-full px-2.5 py-1.5 text-[9px] font-bold ${orderStatusClasses(
-                                order.orderStatus
-                              )}`}
-                            >
-                              {order.orderStatus}
-                            </span>
-                          </td>
-
-                          <td className="px-5 py-4 text-xs font-bold text-[#294333]">
-                            {currency(order.total)}
-                          </td>
-
-                          <td className="whitespace-nowrap px-5 py-4 text-[10px] text-[#788478]">
-                            {formatDate(order.createdAt)}
-                          </td>
-
-                          <td className="px-5 py-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => openShipment(order)}
-                              className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[#DFE8DC] px-3 py-2 text-[10px] font-bold text-[#247744] transition hover:bg-[#F0F5ED]"
-                            >
-                              <Eye size={13} />
-                              Manage
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPagination((current) => ({
+                        ...current,
+                        page: Math.min(totalPages, current.page + 1),
+                      }))
+                    }
+                    disabled={
+                      pagination.page >= totalPages || loading
+                    }
+                    className="inline-flex h-9 items-center gap-1 rounded-full border border-[#e1e8df] px-3 text-[10px] font-semibold text-[#536557] hover:bg-[#f1f5ef] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Next
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
               </div>
             </>
-          )}
-
-          {/* Pagination */}
-          {!loading && orders.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EDF0EA] px-4 py-4 sm:px-5">
-              <p className="text-[10px] text-[#89968A]">
-                Page {currentPage} of {totalPages} · {pagination.total} orders
-              </p>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPagination((current) => ({
-                      ...current,
-                      page: Math.max(1, current.page - 1),
-                    }))
-                  }
-                  disabled={currentPage <= 1 || loading}
-                  className="flex h-9 items-center gap-1 rounded-full border border-[#E1E8DF] px-3 text-[10px] font-semibold text-[#536557] hover:bg-[#F1F5EF] disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <ChevronLeft size={14} />
-                  Previous
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPagination((current) => ({
-                      ...current,
-                      page: Math.min(totalPages, current.page + 1),
-                    }))
-                  }
-                  disabled={currentPage >= totalPages || loading}
-                  className="flex h-9 items-center gap-1 rounded-full border border-[#E1E8DF] px-3 text-[10px] font-semibold text-[#536557] hover:bg-[#F1F5EF] disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Next
-                  <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
           )}
         </section>
       </div>
 
-      {/* Shipment management modal */}
-      {modalOpen && selectedOrder && (
-        <div className="fixed inset-0 z-[130] flex items-end justify-center bg-[#173B2B]/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
+      {/* Manual shipment dialog */}
+      {selected && modalMode && (
+        <div className="fixed inset-0 z-[120] flex items-end justify-center bg-[#173b2b]/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
           <button
             type="button"
-            aria-label="Close shipment details"
+            aria-label="Close shipment dialog"
             onClick={closeModal}
             className="absolute inset-0"
           />
@@ -1008,20 +914,23 @@ export default function AdminShipmentsManager() {
           <section
             role="dialog"
             aria-modal="true"
-            aria-labelledby="shipment-dialog-title"
-            className="relative z-10 flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl bg-[#F9FBF7] shadow-2xl sm:rounded-2xl"
+            aria-labelledby="shipment-modal-title"
+            className="relative z-10 max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl bg-[#f9fbf7] shadow-2xl sm:rounded-2xl"
           >
-            <header className="flex items-center justify-between border-b border-[#E6ECE2] bg-white px-4 py-4 sm:px-6">
+            {/* Modal header */}
+            <header className="flex items-center justify-between border-b border-[#e6ece2] bg-white px-5 py-4">
               <div>
                 <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#398878]">
-                  Shipment workspace
+                  Order #{orderNumber(selected._id)}
                 </p>
 
                 <h2
-                  id="shipment-dialog-title"
-                  className="mt-1 text-base font-bold text-[#20392E]"
+                  id="shipment-modal-title"
+                  className="mt-1 text-base font-bold text-[#20392e]"
                 >
-                  Order #{shortId(selectedOrder._id)}
+                  {modalMode === "CREATE"
+                    ? "Add courier details"
+                    : "Update shipment status"}
                 </h2>
               </div>
 
@@ -1030,437 +939,215 @@ export default function AdminShipmentsManager() {
                 onClick={closeModal}
                 disabled={busy}
                 aria-label="Close"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E3E9DF] bg-white text-[#536557] hover:bg-[#F1F5EF] disabled:opacity-40"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#e3e9df] bg-white text-[#536557] hover:bg-[#f1f5ef] disabled:opacity-40"
               >
                 <X size={17} />
               </button>
             </header>
 
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-              {/* Order and delivery details */}
-              <div className="grid gap-3 sm:grid-cols-2">
-                <section className="rounded-xl border border-[#E7ECE3] bg-white p-4">
-                  <p className="text-[9px] font-bold uppercase tracking-wider text-[#89968A]">
-                    Customer
-                  </p>
+            {/* Modal content */}
+            <form onSubmit={submitShipment} className="space-y-4 p-5">
+              {modalMode === "CREATE" ? (
+                <>
+                  <div className="rounded-xl border border-amber-100 bg-amber-50 px-3 py-3 text-[10px] leading-5 text-amber-800">
+                    Enter the courier and AWB details from the courier
+                    booking. This records a manual shipment; it does not book
+                    a pickup with Shiprocket.
+                  </div>
 
-                  <p className="mt-2 text-sm font-bold text-[#294333]">
-                    {customerName(selectedOrder)}
-                  </p>
-
-                  {customerEmail(selectedOrder) && (
-                    <p className="mt-1 break-all text-[10px] text-[#788478]">
-                      {customerEmail(selectedOrder)}
-                    </p>
-                  )}
-
-                  <p className="mt-2 flex items-center gap-2 text-[10px] text-[#788478]">
-                    <Phone size={12} />
-                    {selectedOrder.shippingAddress.phone}
-                  </p>
-                </section>
-
-                <section className="rounded-xl border border-[#E7ECE3] bg-white p-4">
-                  <p className="flex items-center gap-2 text-[9px] font-bold uppercase tracking-wider text-[#89968A]">
-                    <MapPin size={12} />
-                    Delivery address
-                  </p>
-
-                  <p className="mt-2 text-xs font-bold text-[#294333]">
-                    {selectedOrder.shippingAddress.name}
-                  </p>
-
-                  <p className="mt-1 text-[10px] leading-5 text-[#788478]">
-                    {selectedOrder.shippingAddress.addressLine},{" "}
-                    {selectedOrder.shippingAddress.city},{" "}
-                    {selectedOrder.shippingAddress.state} -{" "}
-                    {selectedOrder.shippingAddress.pincode}
-                  </p>
-                </section>
-              </div>
-
-              <section className="mt-3 rounded-xl border border-[#E7ECE3] bg-white p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-[9px] font-bold uppercase tracking-wider text-[#89968A]">
-                      Order summary
-                    </p>
+                    <label className="mb-1.5 block text-[10px] font-bold text-[#536557]">
+                      Courier name
+                    </label>
 
-                    <p className="mt-1 text-xs text-[#788478]">
-                      {selectedOrder.items?.length || 0} item(s) ·{" "}
-                      {selectedOrder.paymentMethod} ·{" "}
-                      {selectedOrder.paymentStatus}
-                    </p>
+                    <input
+                      required
+                      minLength={2}
+                      maxLength={100}
+                      value={courierName}
+                      onChange={(event) =>
+                        setCourierName(event.target.value)
+                      }
+                      placeholder="e.g. Delhivery, Blue Dart"
+                      className="h-11 w-full rounded-xl border border-[#e2e9df] bg-white px-3 text-xs text-[#20392e] outline-none focus:border-[#398878]"
+                    />
                   </div>
 
-                  <p className="text-base font-bold text-[#294333]">
-                    {currency(selectedOrder.total)}
-                  </p>
-                </div>
-
-                <div className="mt-3 space-y-2 border-t border-[#EDF0EA] pt-3">
-                  {selectedOrder.items.map((item, index) => (
-                    <div
-                      key={`${item.name}-${index}`}
-                      className="flex items-center justify-between gap-3 text-[11px]"
-                    >
-                      <span className="min-w-0 truncate text-[#718073]">
-                        {item.name} × {item.quantity}
-                      </span>
-
-                      <span className="shrink-0 font-semibold text-[#36513D]">
-                        {currency(item.price * item.quantity)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-
-              {/* Shipment current status */}
-              <section className="mt-4 rounded-xl border border-[#DCE8D8] bg-[#F0F6ED] p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-[9px] font-bold uppercase tracking-wider text-[#6C876F]">
-                      Current shipment status
-                    </p>
+                    <label className="mb-1.5 block text-[10px] font-bold text-[#536557]">
+                      AWB / tracking number
+                    </label>
 
-                    <div className="mt-2">
-                      <StatusPill status={selectedOrder.shipment.status} />
-                    </div>
+                    <input
+                      required
+                      minLength={2}
+                      maxLength={100}
+                      value={awbCode}
+                      onChange={(event) =>
+                        setAwbCode(event.target.value)
+                      }
+                      placeholder="Enter courier AWB number"
+                      className="h-11 w-full rounded-xl border border-[#e2e9df] bg-white px-3 text-xs text-[#20392e] outline-none focus:border-[#398878]"
+                    />
                   </div>
 
-                  <span className="rounded-full bg-white px-3 py-1.5 text-[9px] font-bold text-[#718071]">
-                    {selectedOrder.shipment.provider === "SHIPROCKET"
-                      ? "SHIPROCKET"
-                      : "MANUAL RECORD"}
-                  </span>
-                </div>
+                  <div>
+                    <label className="mb-1.5 block text-[10px] font-bold text-[#536557]">
+                      Tracking URL (optional)
+                    </label>
 
-                {selectedOrder.shipment.status !== "NOT_CREATED" && (
-                  <div className="mt-4 grid gap-3 border-t border-[#DCE8D8] pt-4 sm:grid-cols-2">
-                    <div>
-                      <p className="text-[9px] text-[#829083]">
-                        Courier
-                      </p>
-                      <p className="mt-1 text-xs font-bold text-[#36513D]">
-                        {selectedOrder.shipment.courierName || "Not assigned"}
-                      </p>
-                    </div>
-
-                    <div>
-                      <p className="text-[9px] text-[#829083]">
-                        AWB / tracking number
-                      </p>
-                      <p className="mt-1 break-all text-xs font-bold text-[#36513D]">
-                        {selectedOrder.shipment.awbCode || "Not available"}
-                      </p>
-                    </div>
-
-                    {selectedOrder.shipment.trackingUrl && (
-                      <a
-                        href={selectedOrder.shipment.trackingUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 text-[10px] font-bold text-[#247744] hover:underline sm:col-span-2"
-                      >
-                        Open tracking page
-                        <ExternalLink size={12} />
-                      </a>
-                    )}
+                    <input
+                      type="url"
+                      maxLength={1000}
+                      value={trackingUrl}
+                      onChange={(event) =>
+                        setTrackingUrl(event.target.value)
+                      }
+                      placeholder="https://..."
+                      className="h-11 w-full rounded-xl border border-[#e2e9df] bg-white px-3 text-xs text-[#20392e] outline-none focus:border-[#398878]"
+                    />
                   </div>
-                )}
-              </section>
-
-              {/* Shipment creation form */}
-              {selectedOrder.shipment.status === "NOT_CREATED" ? (
-                <form
-                  onSubmit={submitShipmentAction}
-                  className="mt-4 rounded-xl border border-[#E7ECE3] bg-white p-4"
-                >
-                  <div className="flex items-center gap-2">
-                    <Plus size={16} className="text-[#347C4B]" />
-                    <h3 className="text-xs font-bold text-[#294333]">
-                      Record shipment details
-                    </h3>
-                  </div>
-
-                  <p className="mt-1 text-[10px] leading-5 text-[#89958B]">
-                    This records a manually arranged courier shipment.
-                    It does not book a courier or generate an AWB.
-                  </p>
-
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <label
-                        htmlFor="courier-name"
-                        className="mb-1.5 block text-[10px] font-bold text-[#526B57]"
-                      >
-                        Courier name
-                      </label>
-
-                      <input
-                        id="courier-name"
-                        value={courierName}
-                        onChange={(event) =>
-                          setCourierName(event.target.value)
-                        }
-                        required
-                        maxLength={100}
-                        placeholder="e.g. Delhivery"
-                        className="h-10 w-full rounded-lg border border-[#E1E9DE] bg-[#FBFCFA] px-3 text-xs text-[#36513D] outline-none focus:border-[#78A985]"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="awb-code"
-                        className="mb-1.5 block text-[10px] font-bold text-[#526B57]"
-                      >
-                        AWB / tracking number
-                      </label>
-
-                      <input
-                        id="awb-code"
-                        value={awbCode}
-                        onChange={(event) =>
-                          setAwbCode(event.target.value)
-                        }
-                        required
-                        maxLength={100}
-                        placeholder="Enter courier tracking number"
-                        className="h-10 w-full rounded-lg border border-[#E1E9DE] bg-[#FBFCFA] px-3 text-xs text-[#36513D] outline-none focus:border-[#78A985]"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label
-                        htmlFor="tracking-url"
-                        className="mb-1.5 block text-[10px] font-bold text-[#526B57]"
-                      >
-                        Tracking URL
-                        <span className="ml-1 font-normal text-[#9AA69A]">
-                          (optional)
-                        </span>
-                      </label>
-
-                      <input
-                        id="tracking-url"
-                        type="url"
-                        value={trackingUrl}
-                        onChange={(event) =>
-                          setTrackingUrl(event.target.value)
-                        }
-                        maxLength={1000}
-                        placeholder="https://courier-tracking.example/..."
-                        className="h-10 w-full rounded-lg border border-[#E1E9DE] bg-[#FBFCFA] px-3 text-xs text-[#36513D] outline-none focus:border-[#78A985]"
-                      />
-
-                      <p className="mt-1 text-[9px] text-[#9AA69A]">
-                        Use the official HTTPS tracking link supplied by the courier.
-                      </p>
-                    </div>
-                  </div>
-
-                  {modalError && (
-                    <p className="mt-3 rounded-lg bg-[#FFF1F1] p-3 text-[11px] text-[#B54747]">
-                      {modalError}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="mt-4 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#347C4B] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#28673D] disabled:opacity-50"
-                  >
-                    {busy ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <Save size={14} />
-                    )}
-                    {busy ? "Saving..." : "Save shipment details"}
-                  </button>
-                </form>
+                </>
               ) : (
-                <form
-                  onSubmit={submitShipmentAction}
-                  className="mt-4 rounded-xl border border-[#E7ECE3] bg-white p-4"
-                >
-                  <h3 className="text-xs font-bold text-[#294333]">
-                    Update shipment status
-                  </h3>
+                <>
+                  <div>
+                    <label className="mb-1.5 block text-[10px] font-bold text-[#536557]">
+                      New shipment status
+                    </label>
 
-                  <p className="mt-1 text-[10px] leading-5 text-[#89958B]">
-                    Select the next valid status based on the shipment's
-                    current status.
-                  </p>
+                    <select
+                      required
+                      value={nextStatus}
+                      onChange={(event) =>
+                        setNextStatus(
+                          event.target.value as ShipmentStatus
+                        )
+                      }
+                      className="h-11 w-full rounded-xl border border-[#e2e9df] bg-white px-3 text-xs text-[#20392e] outline-none focus:border-[#398878]"
+                    >
+                      {(NEXT_STATUSES[
+                        selected.shipment?.status || "NOT_CREATED"
+                      ] || []).map((status) => (
+                        <option key={status} value={status}>
+                          {label(status)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                  {availableStatuses.length > 0 ? (
-                    <>
-                      <div className="mt-4">
-                        <label
-                          htmlFor="next-shipment-status"
-                          className="mb-1.5 block text-[10px] font-bold text-[#526B57]"
-                        >
-                          New shipment status
-                        </label>
+                  <div>
+                    <label className="mb-1.5 block text-[10px] font-bold text-[#536557]">
+                      Update note (optional)
+                    </label>
 
-                        <select
-                          id="next-shipment-status"
-                          value={nextStatus}
-                          onChange={(event) =>
-                            setNextStatus(
-                              event.target.value as ShipmentStatus | ""
-                            )
-                          }
-                          required
-                          className="h-10 w-full rounded-lg border border-[#E1E9DE] bg-[#FBFCFA] px-3 text-xs text-[#36513D] outline-none focus:border-[#78A985]"
-                        >
-                          <option value="">Select next status</option>
-
-                          {availableStatuses.map((status) => (
-                            <option key={status} value={status}>
-                              {SHIPMENT_STATUS_LABELS[status]}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="mt-3">
-                        <label
-                          htmlFor="shipment-message"
-                          className="mb-1.5 block text-[10px] font-bold text-[#526B57]"
-                        >
-                          Update note
-                          <span className="ml-1 font-normal text-[#9AA69A]">
-                            (optional)
-                          </span>
-                        </label>
-
-                        <textarea
-                          id="shipment-message"
-                          value={eventMessage}
-                          onChange={(event) =>
-                            setEventMessage(event.target.value.slice(0, 300))
-                          }
-                          rows={2}
-                          placeholder="Add a customer-friendly shipment update..."
-                          className="w-full resize-none rounded-lg border border-[#E1E9DE] bg-[#FBFCFA] p-3 text-xs text-[#36513D] outline-none focus:border-[#78A985]"
-                        />
-                      </div>
-
-                      {modalError && (
-                        <p className="mt-3 rounded-lg bg-[#FFF1F1] p-3 text-[11px] text-[#B54747]">
-                          {modalError}
-                        </p>
-                      )}
-
-                      <button
-                        type="submit"
-                        disabled={busy}
-                        className="mt-4 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#347C4B] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#28673D] disabled:opacity-50"
-                      >
-                        {busy ? (
-                          <Loader2 size={14} className="animate-spin" />
-                        ) : (
-                          <Save size={14} />
-                        )}
-                        {busy ? "Updating..." : "Save status update"}
-                      </button>
-                    </>
-                  ) : (
-                    <div className="mt-4 rounded-lg bg-[#F5F7F3] p-3 text-[11px] leading-5 text-[#7C897C]">
-                      No further status updates are available for this shipment.
-                    </div>
-                  )}
-                </form>
+                    <textarea
+                      rows={3}
+                      maxLength={300}
+                      value={eventMessage}
+                      onChange={(event) =>
+                        setEventMessage(event.target.value)
+                      }
+                      placeholder="Add a note about this shipment update..."
+                      className="w-full resize-y rounded-xl border border-[#e2e9df] bg-white px-3 py-3 text-xs text-[#20392e] outline-none focus:border-[#398878]"
+                    />
+                  </div>
+                </>
               )}
 
-              {/* Shipment event history */}
-              <section className="mt-4 rounded-xl border border-[#E7ECE3] bg-white p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="text-xs font-bold text-[#294333]">
-                    Shipment event history
+              {/* Modal actions */}
+              <div className="flex flex-col-reverse gap-2 border-t border-[#e6ece2] pt-4 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  disabled={busy}
+                  className="min-h-10 rounded-xl border border-[#dfe8dc] bg-white px-4 text-xs font-bold text-[#536557] hover:bg-[#f1f5ef] disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={
+                    busy ||
+                    (modalMode === "UPDATE" && !nextStatus) ||
+                    (modalMode === "CREATE" &&
+                      (courierName.trim().length < 2 ||
+                        awbCode.trim().length < 2))
+                  }
+                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#247744] px-5 text-xs font-bold text-white hover:bg-[#1d6037] disabled:opacity-50"
+                >
+                  {busy && (
+                    <Loader2 size={14} className="animate-spin" />
+                  )}
+
+                  {busy
+                    ? "Saving..."
+                    : modalMode === "CREATE"
+                      ? "Save shipment"
+                      : "Update shipment"}
+                </button>
+              </div>
+            </form>
+
+            {/* Shipment event history */}
+            {selected.shipment?.events &&
+              selected.shipment.events.length > 0 && (
+                <div className="border-t border-[#e6ece2] px-5 py-4">
+                  <h3 className="text-xs font-bold text-[#20392e]">
+                    Previous shipment updates
                   </h3>
 
-                  <span className="text-[9px] text-[#929D91]">
-                    {selectedOrder.shipment.events.length} event(s)
-                  </span>
-                </div>
-
-                {selectedOrder.shipment.events.length === 0 ? (
-                  <p className="mt-4 text-center text-[11px] text-[#89958B]">
-                    No shipment events have been recorded.
-                  </p>
-                ) : (
-                  <div className="mt-4 space-y-4">
-                    {[...selectedOrder.shipment.events]
+                  <div className="mt-3 space-y-3">
+                    {[...selected.shipment.events]
                       .reverse()
                       .map((event, index) => (
                         <div
-                          key={`${event.status}-${event.occurredAt}-${index}`}
-                          className="relative flex gap-3"
+                          key={`${event.status}-${event.occurredAt || index}`}
+                          className="flex gap-3"
                         >
-                          <div className="relative flex flex-col items-center">
-                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EAF3E8] text-[#347C4B]">
-                              {event.status === "DELIVERED" ? (
-                                <CheckCircle2 size={14} />
-                              ) : event.status === "PICKED_UP" ? (
-                                <Truck size={14} />
-                              ) : (
-                                <Clock3 size={14} />
-                              )}
-                            </span>
+                          <div className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#398878]" />
 
-                            {index !==
-                              selectedOrder.shipment.events.length - 1 && (
-                              <span className="mt-1 h-full w-px bg-[#E4EBE1]" />
-                            )}
-                          </div>
-
-                          <div className="min-w-0 flex-1 pb-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="text-[11px] font-bold text-[#36513D]">
-                                {SHIPMENT_STATUS_LABELS[event.status]}
-                              </p>
-
-                              <span className="rounded-full bg-[#F1F4EF] px-2 py-0.5 text-[8px] font-bold text-[#718071]">
-                                {event.source}
-                              </span>
-                            </div>
-
-                            <p className="mt-1 break-words text-[10px] leading-5 text-[#788478]">
-                              {event.message}
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-bold text-[#315b45]">
+                              {label(event.status)}
                             </p>
 
-                            <p className="mt-1 text-[9px] text-[#9AA69A]">
+                            {event.message && (
+                              <p className="mt-1 text-[10px] text-[#788478]">
+                                {event.message}
+                              </p>
+                            )}
+
+                            <p className="mt-1 text-[9px] text-[#9aa498]">
                               {formatDate(event.occurredAt)}
+                              {event.source ? ` · ${event.source}` : ""}
                             </p>
                           </div>
                         </div>
                       ))}
                   </div>
-                )}
-              </section>
-            </div>
-
-            <footer className="flex items-center justify-between gap-3 border-t border-[#E6ECE2] bg-white px-4 py-3 sm:px-6">
-              <span className="text-[9px] text-[#929D91]">
-                {selectedOrder.shipment.provider === "SHIPROCKET"
-                  ? "Carrier-managed updates"
-                  : "Manual updates only"}
-              </span>
-
-              <button
-                type="button"
-                onClick={closeModal}
-                disabled={busy}
-                className="h-9 rounded-lg border border-[#E1E9DE] px-4 text-[10px] font-bold text-[#6D7C6E] transition hover:bg-[#F7FAF5] disabled:opacity-50"
-              >
-                Close
-              </button>
-            </footer>
+                </div>
+              )}
           </section>
         </div>
+      )}
+
+      {/* Shiprocket order creation and courier options panel */}
+      {shiprocketOrderTarget && (
+        <AdminShiprocketOrderPanel
+          orderId={shiprocketOrderTarget._id}
+          existingShiprocketOrderId={
+            shiprocketOrderTarget.shipment?.shiprocketOrderId
+          }
+          existingShipmentId={
+            shiprocketOrderTarget.shipment?.shipmentId
+          }
+          existingPackageDetails={
+            shiprocketOrderTarget.shipment?.packageDetails
+          }
+          onClose={() => setShiprocketOrderTarget(null)}
+          onOrderCreated={loadShipments}
+        />
       )}
     </main>
   );
