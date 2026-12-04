@@ -18,6 +18,36 @@ export interface IShippingAddress {
   pincode: string;
 }
 
+export type ShipmentStatus =
+  | "NOT_CREATED"
+  | "READY_TO_SHIP"
+  | "PICKUP_SCHEDULED"
+  | "PICKED_UP"
+  | "IN_TRANSIT"
+  | "OUT_FOR_DELIVERY"
+  | "DELIVERED"
+  | "RTO"
+  | "CANCELLED"
+  | "EXCEPTION";
+
+export interface IShipmentEvent {
+  status: ShipmentStatus;
+  message: string;
+  source: "MANUAL" | "SHIPROCKET";
+  occurredAt: Date;
+}
+
+export interface IShipment {
+  provider: "MANUAL" | "SHIPROCKET";
+  status: ShipmentStatus;
+  courierName: string;
+  awbCode: string;
+  trackingUrl: string;
+  shipmentId: string;
+  pickupScheduledAt?: Date | null;
+  events: IShipmentEvent[];
+}
+
 export interface IOrder {
   user: mongoose.Types.ObjectId;
   items: IOrderItem[];
@@ -34,6 +64,7 @@ export interface IOrder {
     | "SHIPPED"
     | "DELIVERED"
     | "CANCELLED";
+  shipment?: IShipment;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -61,6 +92,103 @@ const ShippingAddressSchema = new Schema<IShippingAddress>(
     city: { type: String, required: true },
     state: { type: String, required: true },
     pincode: { type: String, required: true },
+  },
+  { _id: false }
+);
+
+const ShipmentEventSchema = new Schema<IShipmentEvent>(
+  {
+    status: {
+      type: String,
+      enum: [
+        "NOT_CREATED",
+        "READY_TO_SHIP",
+        "PICKUP_SCHEDULED",
+        "PICKED_UP",
+        "IN_TRANSIT",
+        "OUT_FOR_DELIVERY",
+        "DELIVERED",
+        "RTO",
+        "CANCELLED",
+        "EXCEPTION",
+      ],
+      required: true,
+    },
+    message: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 300,
+    },
+    source: {
+      type: String,
+      enum: ["MANUAL", "SHIPROCKET"],
+      required: true,
+    },
+    occurredAt: {
+      type: Date,
+      required: true,
+      default: Date.now,
+    },
+  },
+  { _id: false }
+);
+
+const ShipmentSchema = new Schema<IShipment>(
+  {
+    provider: {
+      type: String,
+      enum: ["MANUAL", "SHIPROCKET"],
+      default: "MANUAL",
+    },
+    status: {
+      type: String,
+      enum: [
+        "NOT_CREATED",
+        "READY_TO_SHIP",
+        "PICKUP_SCHEDULED",
+        "PICKED_UP",
+        "IN_TRANSIT",
+        "OUT_FOR_DELIVERY",
+        "DELIVERED",
+        "RTO",
+        "CANCELLED",
+        "EXCEPTION",
+      ],
+      default: "NOT_CREATED",
+    },
+    courierName: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 100,
+    },
+    awbCode: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 100,
+    },
+    trackingUrl: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 1000,
+    },
+    shipmentId: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 100,
+    },
+    pickupScheduledAt: {
+      type: Date,
+      default: null,
+    },
+    events: {
+      type: [ShipmentEventSchema],
+      default: [],
+    },
   },
   { _id: false }
 );
@@ -108,6 +236,10 @@ const OrderSchema = new Schema<IOrder>(
         "CANCELLED",
       ],
       default: "PLACED",
+    },
+    shipment: {
+      type: ShipmentSchema,
+      default: () => ({}),
     },
   },
   { timestamps: true }
