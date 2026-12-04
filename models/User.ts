@@ -1,4 +1,3 @@
-
 import mongoose, { Schema, type Model } from "mongoose";
 
 export interface IAddress {
@@ -17,6 +16,9 @@ export interface IUser {
   phone?: string;
   role: "customer" | "admin";
   addresses: IAddress[];
+  isBlocked?: boolean;
+  blockedAt?: Date | null;
+  blockedReason?: string;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -67,6 +69,20 @@ const UserSchema = new Schema<IUser>(
     addresses: {
       type: [AddressSchema],
       default: [],
+    },
+    isBlocked: {
+      type: Boolean,
+      default: false,
+    },
+    blockedAt: {
+      type: Date,
+      default: null,
+    },
+    blockedReason: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 300,
     },
   },
   { timestamps: true }
