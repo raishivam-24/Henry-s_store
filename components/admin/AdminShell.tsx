@@ -7,6 +7,7 @@ import {
   Package,
   ShoppingBag,
   Boxes,
+  Users,
   Store,
   Menu,
   X,
@@ -19,7 +20,7 @@ import AdminLogoutButton from "@/components/admin/AdminLogoutButton";
 
 type AdminShellProps = {
   children: ReactNode;
-  activeItem: "overview" | "products" | "orders";
+  activeItem: "overview" | "products" | "orders" | "customers";
   adminName: string;
   adminEmail: string;
 };
@@ -44,6 +45,13 @@ const navigation = [
     href: "/admin/orders",
     id: "orders",
     icon: ShoppingBag,
+    section: "OPERATIONS",
+  },
+  {
+    label: "Customers",
+    href: "/admin/customers",
+    id: "customers",
+    icon: Users,
     section: "OPERATIONS",
   },
   {

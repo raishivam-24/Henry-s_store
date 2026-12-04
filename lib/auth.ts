@@ -86,15 +86,19 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
 
     await connectDB();
 
-    // Read the current role from MongoDB, not just the JWT.
-    // This means a demoted admin loses admin access immediately.
+    // Always read the latest account status and role from MongoDB.
     const user = await User.findById(decoded.sub)
-      .select("_id name email role")
+      .select("_id name email role isBlocked")
       .lean();
 
     if (!user) return null;
 
     if (user.role !== "customer" && user.role !== "admin") {
+      return null;
+    }
+
+    // A blocked customer immediately loses access, including existing sessions.
+    if (user.role === "customer" && user.isBlocked === true) {
       return null;
     }
 
