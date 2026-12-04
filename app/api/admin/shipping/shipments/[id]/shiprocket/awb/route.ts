@@ -20,6 +20,13 @@ type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
+type AwbAssignmentStatus =
+  | "NOT_ASSIGNED"
+  | "ASSIGNING"
+  | "ASSIGNED"
+  | "FAILED"
+  | "UNKNOWN";
+
 class AwbError extends Error {
   status: number;
 
@@ -85,6 +92,44 @@ async function getOrder(id: string) {
   return order;
 }
 
+async function markAwbUnknown(
+  orderId: string,
+  message: string
+) {
+  await Order.updateOne(
+    {
+      _id: orderId,
+      "shipment.awbAssignmentStatus": "ASSIGNING",
+      "shipment.awbCode": { $in: ["", null] },
+    },
+    {
+      $set: {
+        "shipment.awbAssignmentStatus": "UNKNOWN",
+        "shipment.awbAssignmentError": message,
+      },
+    }
+  );
+}
+
+async function markAwbFailed(
+  orderId: string,
+  message: string
+) {
+  await Order.updateOne(
+    {
+      _id: orderId,
+      "shipment.awbAssignmentStatus": "ASSIGNING",
+      "shipment.awbCode": { $in: ["", null] },
+    },
+    {
+      $set: {
+        "shipment.awbAssignmentStatus": "FAILED",
+        "shipment.awbAssignmentError": message,
+      },
+    }
+  );
+}
+
 /**
  * GET:
  * Retrieve the AWB already saved for this order.
@@ -109,15 +154,24 @@ export async function GET(
 
     const { id } = await context.params;
     const order = await getOrder(id);
+    const shipment = order.shipment;
+
+    const awbAssignmentStatus: AwbAssignmentStatus =
+      shipment?.awbCode
+        ? "ASSIGNED"
+        : shipment?.awbAssignmentStatus || "NOT_ASSIGNED";
 
     return NextResponse.json(
       {
         success: true,
-        awbCode: order.shipment?.awbCode || "",
-        courierName: order.shipment?.courierName || "",
-        shipmentId: order.shipment?.shipmentId || "",
+        awbCode: shipment?.awbCode || "",
+        courierName: shipment?.courierName || "",
+        shipmentId: shipment?.shipmentId || "",
         shiprocketOrderId:
-          order.shipment?.shiprocketOrderId || "",
+          shipment?.shiprocketOrderId || "",
+        awbAssignmentStatus,
+        awbAssignmentError:
+          shipment?.awbAssignmentError || "",
       },
       { status: 200, headers: noStore }
     );
@@ -145,12 +199,20 @@ export async function GET(
  * POST:
  * Assign the selected courier to a Shiprocket shipment.
  *
- * This creates an AWB. It does not request a pickup.
+ * An atomic lock prevents concurrent AWB assignments.
+ * This action does not request a pickup.
  */
 export async function POST(
   request: NextRequest,
   context: RouteContext
 ) {
+  let orderId = "";
+  let remoteRequestStarted = false;
+
+  let responseAssignmentStatus:
+    | AwbAssignmentStatus
+    | undefined;
+
   try {
     const admin = await requireAdmin();
 
@@ -165,11 +227,45 @@ export async function POST(
     }
 
     const { id } = await context.params;
-    const order = await getOrder(id);
+    orderId = id;
 
-    if (order.shipment?.awbCode) {
+    const order = await getOrder(id);
+    const shipment = order.shipment;
+
+    if (!shipment) {
       throw new AwbError(
-        "An AWB has already been assigned to this shipment.",
+        "Shiprocket shipment details are missing.",
+        409
+      );
+    }
+
+    if (shipment.awbCode) {
+      responseAssignmentStatus = "ASSIGNED";
+
+      throw new AwbError(
+        "An AWB has already been assigned to this shipment. Refresh the order instead of assigning another one.",
+        409
+      );
+    }
+
+    const currentStatus =
+      shipment.awbAssignmentStatus || "NOT_ASSIGNED";
+
+    responseAssignmentStatus = currentStatus;
+
+    if (currentStatus === "ASSIGNED") {
+      throw new AwbError(
+        "The shipment is already marked as assigned. Check the Shiprocket dashboard before taking another action.",
+        409
+      );
+    }
+
+    if (
+      currentStatus === "ASSIGNING" ||
+      currentStatus === "UNKNOWN"
+    ) {
+      throw new AwbError(
+        "The previous AWB assignment result is uncertain. Check the Shiprocket dashboard before attempting another assignment. Automatic retry is disabled to prevent duplicate AWBs.",
         409
       );
     }
@@ -201,7 +297,7 @@ export async function POST(
       );
     }
 
-    const shipmentId = Number(order.shipment?.shipmentId);
+    const shipmentId = Number(shipment.shipmentId);
 
     if (
       !Number.isSafeInteger(shipmentId) ||
@@ -212,6 +308,70 @@ export async function POST(
         409
       );
     }
+
+    // Claim the AWB assignment atomically.
+    // FAILED is included because a definite rejection can
+    // be explicitly attempted again by an admin.
+    const claimedOrder = await Order.findOneAndUpdate(
+      {
+        _id: id,
+        orderStatus: "PROCESSING",
+        "shipment.provider": "SHIPROCKET",
+        "shipment.shiprocketOrderId": shipment.shiprocketOrderId,
+        "shipment.shipmentId": shipment.shipmentId,
+        "shipment.awbCode": { $in: ["", null] },
+        "shipment.awbAssignmentStatus": {
+          $in: ["NOT_ASSIGNED", "FAILED", null],
+        },
+      },
+      {
+        $set: {
+          "shipment.awbAssignmentStatus": "ASSIGNING",
+          "shipment.awbAssignmentStartedAt": new Date(),
+          "shipment.awbAssignmentError": "",
+        },
+      },
+      { new: true }
+    );
+
+    if (!claimedOrder?.shipment) {
+      const latestOrder = await Order.findById(id).lean();
+      const latestShipment = latestOrder?.shipment;
+
+      if (latestShipment?.awbCode) {
+        responseAssignmentStatus = "ASSIGNED";
+
+        throw new AwbError(
+          "An AWB has already been assigned. Refresh the order details.",
+          409
+        );
+      }
+
+      const latestStatus =
+        latestShipment?.awbAssignmentStatus ||
+        "NOT_ASSIGNED";
+
+      if (
+        latestStatus === "ASSIGNING" ||
+        latestStatus === "UNKNOWN"
+      ) {
+        responseAssignmentStatus = latestStatus;
+
+        throw new AwbError(
+          "An AWB assignment is already in progress or has an uncertain result. Check the Shiprocket dashboard before trying again.",
+          409
+        );
+      }
+
+      throw new AwbError(
+        "Another admin action changed this shipment. Refresh the order and try again.",
+        409
+      );
+    }
+
+    responseAssignmentStatus = "ASSIGNING";
+
+    remoteRequestStarted = true;
 
     const rawResponse = await shiprocketRequest<unknown>(
       "/courier/assign/awb",
@@ -225,6 +385,13 @@ export async function POST(
     );
 
     if (!isRecord(rawResponse)) {
+      responseAssignmentStatus = "UNKNOWN";
+
+      await markAwbUnknown(
+        id,
+        "Shiprocket returned an unexpected AWB response. Verify the dashboard before retrying."
+      );
+
       throw new AwbError(
         "Shiprocket returned an invalid AWB response. Check the Shiprocket dashboard before retrying.",
         502
@@ -244,7 +411,7 @@ export async function POST(
       100
     );
 
-    const courierName = cleanString(
+    const returnedCourierName = cleanString(
       responseData.courier_name,
       100
     );
@@ -254,59 +421,94 @@ export async function POST(
         nestedResponse.awb_assign_status
     );
 
-    if (!awbCode) {
-      const message =
+    // An explicit rejection with no AWB is safe to retry.
+    if (!awbCode && assignmentStatus === 0) {
+      const failureMessage =
         cleanString(responseData.message) ||
         cleanString(nestedResponse.message) ||
         cleanString(rawResponse.message) ||
-        "Shiprocket did not assign an AWB. Check courier eligibility and the Shiprocket dashboard.";
+        "Shiprocket rejected the AWB assignment.";
 
-      throw new AwbError(message, 409);
+      await markAwbFailed(id, failureMessage);
+
+      responseAssignmentStatus = "FAILED";
+
+      throw new AwbError(failureMessage, 409);
     }
 
-    if (assignmentStatus === 0) {
-      throw new AwbError(
-        "Shiprocket did not confirm the AWB assignment. Check the Shiprocket dashboard before trying again.",
-        409
+    // Missing AWB without an explicit rejection is ambiguous.
+    // Do not permit another remote assignment automatically.
+    if (!awbCode) {
+      responseAssignmentStatus = "UNKNOWN";
+
+      await markAwbUnknown(
+        id,
+        "Shiprocket did not return an AWB or a confirmed rejection. Verify the dashboard before retrying."
       );
-    }
 
-    if (!courierName) {
       throw new AwbError(
-        "Shiprocket returned an AWB without courier details. Check the Shiprocket dashboard before retrying.",
+        "Shiprocket did not return an AWB or a confirmed rejection. Check the Shiprocket dashboard before retrying.",
         502
       );
     }
 
-    // Save the actual response from Shiprocket.
-    // Do not mark the main order as SHIPPED here:
-    // the courier has not necessarily collected the parcel.
-    const shipment = order.shipment;
+    const courierName =
+      returnedCourierName || "Shiprocket courier";
 
-if (!shipment) {
-  throw new AwbError(
-    "Shiprocket shipment details are missing.",
-    409
-  );
-}
+    const now = new Date();
 
-shipment.courierName = courierName;
-shipment.awbCode = awbCode;
+    // Persist the remote AWB atomically. This also protects
+    // against a second request if the browser loses the
+    // response after this database update succeeds.
+    const savedOrder = await Order.findOneAndUpdate(
+      {
+        _id: id,
+        orderStatus: "PROCESSING",
+        "shipment.provider": "SHIPROCKET",
+        "shipment.awbAssignmentStatus": "ASSIGNING",
+        "shipment.awbCode": { $in: ["", null] },
+      },
+      {
+        $set: {
+          "shipment.courierName": courierName,
+          "shipment.awbCode": awbCode,
+          "shipment.awbAssignmentStatus": "ASSIGNED",
+          "shipment.awbAssignmentError": "",
+        },
+        $push: {
+          "shipment.events": {
+            status: "READY_TO_SHIP",
+            message: `AWB ${awbCode} assigned to ${courierName}. Pickup has not yet been booked.`,
+            source: "SHIPROCKET",
+            occurredAt: now,
+          },
+        },
+      },
+      { new: true }
+    );
 
-shipment.events.push({
-  status: "READY_TO_SHIP",
-  message: `AWB ${awbCode} assigned to ${courierName}. Pickup has not yet been booked.`,
-  source: "SHIPROCKET",
-  occurredAt: new Date(),
-});
+    if (!savedOrder?.shipment) {
+      responseAssignmentStatus = "UNKNOWN";
 
-    await order.save();
+      await markAwbUnknown(
+        id,
+        "Shiprocket returned an AWB, but the local shipment record could not be confirmed. Verify the dashboard before retrying."
+      );
+
+      throw new AwbError(
+        "Shiprocket returned an AWB, but the local shipment record could not be confirmed. Check the Shiprocket dashboard before taking another action.",
+        502
+      );
+    }
+
+    responseAssignmentStatus = "ASSIGNED";
 
     return NextResponse.json(
       {
         success: true,
         message:
           "AWB assigned successfully. Pickup has not been booked.",
+        awbAssignmentStatus: "ASSIGNED",
         awbCode,
         courierName,
         courierId,
@@ -315,16 +517,57 @@ shipment.events.push({
       { status: 200, headers: noStore }
     );
   } catch (error) {
+    if (remoteRequestStarted && orderId) {
+      // The explicit FAILED state is retained. Any other
+      // exception after the remote request began is uncertain.
+      if (
+        responseAssignmentStatus !== "FAILED" &&
+        responseAssignmentStatus !== "ASSIGNED"
+      ) {
+        responseAssignmentStatus = "UNKNOWN";
+
+        try {
+          await markAwbUnknown(
+            orderId,
+            "The AWB assignment result is uncertain. Check the Shiprocket dashboard before retrying."
+          );
+        } catch (saveError) {
+          console.error(
+            "Could not save uncertain AWB state:",
+            saveError
+          );
+        }
+      }
+    }
+
     if (error instanceof AwbError) {
       return NextResponse.json(
-        { success: false, message: error.message },
+        {
+          success: false,
+          ...(responseAssignmentStatus
+            ? {
+                awbAssignmentStatus: responseAssignmentStatus,
+              }
+            : {}),
+          message: error.message,
+        },
         { status: error.status, headers: noStore }
       );
     }
 
     if (error instanceof ShiprocketError) {
       return NextResponse.json(
-        { success: false, message: error.message },
+        {
+          success: false,
+          ...(responseAssignmentStatus
+            ? {
+                awbAssignmentStatus: responseAssignmentStatus,
+              }
+            : {}),
+          message: remoteRequestStarted
+            ? "Shiprocket's AWB assignment result could not be verified. Check the dashboard before retrying."
+            : error.message,
+        },
         { status: error.status, headers: noStore }
       );
     }
@@ -334,8 +577,14 @@ shipment.events.push({
     return NextResponse.json(
       {
         success: false,
-        message:
-          "Unable to assign AWB. Check the Shiprocket dashboard before retrying, in case the remote assignment succeeded.",
+        ...(responseAssignmentStatus
+          ? {
+              awbAssignmentStatus: responseAssignmentStatus,
+            }
+          : {}),
+        message: remoteRequestStarted
+          ? "The AWB assignment result is uncertain. Check the Shiprocket dashboard before retrying."
+          : "Unable to assign an AWB.",
       },
       { status: 502, headers: noStore }
     );

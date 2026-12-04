@@ -63,7 +63,14 @@ type Shipment = {
   trackingUrl: string;
   shipmentId: string;
   pickupScheduledAt: string | null;
-  events: ShipmentEvent[];
+  lastTrackingUpdateAt?: string | null;
+
+  shiprocketOrderId?: string;
+  shiprocketOrderCreationStatus?: string;
+  awbAssignmentStatus?: string;
+  pickupRequestStatus?: string;
+
+  events?: ShipmentEvent[];
 };
 
 type Order = {
@@ -165,6 +172,35 @@ function isSafeTrackingUrl(value: string): boolean {
   }
 }
 
+function hasShiprocketFulfillmentStarted(
+  shipment?: Shipment
+): boolean {
+  if (!shipment) return false;
+
+  return (
+    shipment.provider === "SHIPROCKET" ||
+    Boolean(shipment.shiprocketOrderId) ||
+    ["CREATING", "CREATED", "UNKNOWN"].includes(
+      shipment.shiprocketOrderCreationStatus || ""
+    ) ||
+    ["ASSIGNING", "ASSIGNED", "UNKNOWN"].includes(
+      shipment.awbAssignmentStatus || ""
+    ) ||
+    ["REQUESTING", "REQUESTED", "UNKNOWN"].includes(
+      shipment.pickupRequestStatus || ""
+    ) ||
+    [
+      "PICKUP_SCHEDULED",
+      "PICKED_UP",
+      "IN_TRANSIT",
+      "OUT_FOR_DELIVERY",
+      "DELIVERED",
+      "RTO",
+      "EXCEPTION",
+    ].includes(shipment.status)
+  );
+}
+
 export default function OrderDetailsPage() {
   const params = useParams<{ id: string }>();
   const orderId = params.id;
@@ -173,12 +209,15 @@ export default function OrderDetailsPage() {
   const [cancelMessage, setCancelMessage] = useState("");
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  const fetchOrder = async () => {
+  const fetchOrder = async (silent = false) => {
     try {
-      setLoading(true);
-      setError("");
+      if (!silent) {
+        setLoading(true);
+        setError("");
+      }
 
       const response = await fetch(`/api/orders/${orderId}`, {
         method: "GET",
@@ -196,13 +235,19 @@ export default function OrderDetailsPage() {
 
       setOrder(data.order);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong while loading your order."
-      );
+      if (silent) {
+        console.error("Automatic order refresh failed:", err);
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Something went wrong while loading your order."
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   };
 
@@ -210,11 +255,63 @@ export default function OrderDetailsPage() {
     if (orderId) {
       void fetchOrder();
     }
-    // fetchOrder is intentionally called when the route ID changes.
+    // Fetch when the route ID changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId]);
 
+  // Refresh saved webhook data every minute while a
+  // Shiprocket shipment is still active.
+  useEffect(() => {
+    if (
+      !order ||
+      order.shipment?.provider !== "SHIPROCKET"
+    ) {
+      return;
+    }
+
+    const terminalOrder =
+      order.orderStatus === "DELIVERED" ||
+      order.orderStatus === "CANCELLED";
+
+    const terminalShipment = [
+      "DELIVERED",
+      "CANCELLED",
+      "RTO",
+    ].includes(order.shipment.status);
+
+    if (terminalOrder || terminalShipment) {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      void fetchOrder(true);
+    }, 60_000);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+
+    // Refresh interval is restarted when shipment status changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    orderId,
+    order?.orderStatus,
+    order?.shipment?.provider,
+    order?.shipment?.status,
+  ]);
+
+  const refreshOrder = async () => {
+    setRefreshing(true);
+
+    try {
+      await fetchOrder(true);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const isCancelled = order?.orderStatus === "CANCELLED";
+
   const currentStep = order
     ? getStatusIndex(order.orderStatus)
     : -1;
@@ -271,9 +368,27 @@ export default function OrderDetailsPage() {
   };
 
   const shipment = order?.shipment;
+
   const hasShipment =
     Boolean(shipment) &&
     shipment?.status !== "NOT_CREATED";
+
+  const canCancelOrder =
+    Boolean(
+      order &&
+      ["PLACED", "CONFIRMED", "PROCESSING"].includes(
+        order.orderStatus
+      )
+    ) &&
+    !hasShiprocketFulfillmentStarted(shipment);
+
+  const shipmentEvents = Array.isArray(shipment?.events)
+    ? [...shipment.events].sort(
+        (first, second) =>
+          new Date(second.occurredAt).getTime() -
+          new Date(first.occurredAt).getTime()
+      )
+    : [];
 
   return (
     <main className="min-h-screen bg-[#FAFBF9] px-4 py-10 sm:px-6 lg:px-10">
@@ -294,6 +409,7 @@ export default function OrderDetailsPage() {
               size={32}
               className="mx-auto animate-spin text-green-700"
             />
+
             <p className="mt-4 text-sm font-medium text-gray-600">
               Loading order details...
             </p>
@@ -350,12 +466,16 @@ export default function OrderDetailsPage() {
 
               <button
                 type="button"
-                onClick={() => void fetchOrder()}
-                disabled={loading}
+                onClick={() => void refreshOrder()}
+                disabled={refreshing}
                 className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:border-green-600 hover:text-green-700 disabled:opacity-50"
               >
-                <RefreshCw size={16} />
-                Refresh Status
+                <RefreshCw
+                  size={16}
+                  className={refreshing ? "animate-spin" : ""}
+                />
+
+                {refreshing ? "Refreshing..." : "Refresh Status"}
               </button>
             </div>
 
@@ -488,6 +608,22 @@ export default function OrderDetailsPage() {
                       </span>
                     )}
                   </div>
+
+                  {shipment.provider === "SHIPROCKET" && (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[10px] text-[#89958B]">
+                        {shipment.lastTrackingUpdateAt
+                          ? `Last courier update: ${formatDate(
+                              shipment.lastTrackingUpdateAt
+                            )}`
+                          : "Waiting for the first courier tracking update"}
+                      </p>
+
+                      <p className="text-[9px] text-[#89958B]">
+                        Updates refresh automatically while this page is open.
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
@@ -549,48 +685,46 @@ export default function OrderDetailsPage() {
                     </h3>
                   </div>
 
-                  {shipment.events.length === 0 ? (
+                  {shipmentEvents.length === 0 ? (
                     <p className="mt-4 text-xs text-[#89958B]">
                       No shipment updates have been recorded yet.
                     </p>
                   ) : (
                     <div className="mt-5 space-y-4">
-                      {[...shipment.events]
-                        .reverse()
-                        .map((event, index) => (
-                          <div
-                            key={`${event.status}-${event.occurredAt}-${index}`}
-                            className="relative flex gap-3"
-                          >
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EAF3E8] text-[#347C4B]">
-                              {event.status === "DELIVERED" ? (
-                                <CheckCircle2 size={15} />
-                              ) : (
-                                <Clock size={15} />
-                              )}
-                            </div>
-
-                            <div className="min-w-0 flex-1 pb-2">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <p className="text-xs font-bold text-[#36513D]">
-                                  {SHIPMENT_LABELS[event.status]}
-                                </p>
-
-                                <span className="rounded-full bg-[#F1F4EF] px-2 py-0.5 text-[8px] font-bold text-[#718071]">
-                                  {event.source}
-                                </span>
-                              </div>
-
-                              <p className="mt-1 break-words text-xs leading-5 text-[#788478]">
-                                {event.message}
-                              </p>
-
-                              <p className="mt-1 text-[10px] text-[#9AA69A]">
-                                {formatDate(event.occurredAt)}
-                              </p>
-                            </div>
+                      {shipmentEvents.map((event, index) => (
+                        <div
+                          key={`${event.status}-${event.occurredAt}-${index}`}
+                          className="relative flex gap-3"
+                        >
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EAF3E8] text-[#347C4B]">
+                            {event.status === "DELIVERED" ? (
+                              <CheckCircle2 size={15} />
+                            ) : (
+                              <Clock size={15} />
+                            )}
                           </div>
-                        ))}
+
+                          <div className="min-w-0 flex-1 pb-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-xs font-bold text-[#36513D]">
+                                {SHIPMENT_LABELS[event.status]}
+                              </p>
+
+                              <span className="rounded-full bg-[#F1F4EF] px-2 py-0.5 text-[8px] font-bold text-[#718071]">
+                                {event.source}
+                              </span>
+                            </div>
+
+                            <p className="mt-1 break-words text-xs leading-5 text-[#788478]">
+                              {event.message}
+                            </p>
+
+                            <p className="mt-1 text-[10px] text-[#9AA69A]">
+                              {formatDate(event.occurredAt)}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -598,29 +732,26 @@ export default function OrderDetailsPage() {
             )}
 
             {/* Cancellation Section */}
-            {!isCancelled &&
-              ["PLACED", "CONFIRMED", "PROCESSING"].includes(
-                order.orderStatus
-              ) && (
-                <section className="mb-6 rounded-2xl border border-red-100 bg-white p-5 shadow-sm">
-                  <h3 className="font-bold text-gray-900">
-                    Cancel this order?
-                  </h3>
+            {canCancelOrder && (
+              <section className="mb-6 rounded-2xl border border-red-100 bg-white p-5 shadow-sm">
+                <h3 className="font-bold text-gray-900">
+                  Cancel this order?
+                </h3>
 
-                  <p className="mt-2 text-sm text-gray-500">
-                    You can cancel this order before it is shipped.
-                  </p>
+                <p className="mt-2 text-sm text-gray-500">
+                  You can cancel this order before it enters courier fulfillment.
+                </p>
 
-                  <button
-                    type="button"
-                    onClick={handleCancelOrder}
-                    disabled={cancelling}
-                    className="mt-4 rounded-lg border border-red-200 px-5 py-2.5 text-sm font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {cancelling ? "Cancelling..." : "Cancel Order"}
-                  </button>
-                </section>
-              )}
+                <button
+                  type="button"
+                  onClick={handleCancelOrder}
+                  disabled={cancelling}
+                  className="mt-4 rounded-lg border border-red-200 px-5 py-2.5 text-sm font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {cancelling ? "Cancelling..." : "Cancel Order"}
+                </button>
+              </section>
+            )}
 
             {cancelMessage && (
               <div className="mb-6 rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-medium text-green-700">

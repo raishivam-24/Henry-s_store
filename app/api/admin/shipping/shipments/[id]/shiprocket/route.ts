@@ -25,6 +25,12 @@ type RouteContext = {
 
 type UnknownRecord = Record<string, unknown>;
 
+type ShiprocketOrderCreationStatus =
+  | "NOT_STARTED"
+  | "CREATING"
+  | "CREATED"
+  | "UNKNOWN";
+
 type CourierOption = {
   courierId: number;
   courierName: string;
@@ -187,63 +193,60 @@ function mapCourier(value: unknown): CourierOption | null {
   };
 }
 
-async function requireValidAdminOrder(id: string) {
-  if (!isValidOrderId(id)) {
-    throw new ShipmentIntegrationError(
-      "Invalid order ID.",
-      400
-    );
+async function markOrderCreationUnknown(
+  orderId: string,
+  message: string
+) {
+  await Order.updateOne(
+    {
+      _id: orderId,
+      "shipment.shiprocketOrderCreationStatus": "CREATING",
+    },
+    {
+      $set: {
+        "shipment.shiprocketOrderCreationStatus": "UNKNOWN",
+        "shipment.shiprocketOrderCreationError": message,
+      },
+    }
+  );
+}
+
+function creationStateMessage(
+  status: ShiprocketOrderCreationStatus
+) {
+  if (status === "CREATING") {
+    return "A Shiprocket order creation request is already in progress. Do not submit another request.";
   }
 
-  await connectDB();
-
-  const order = await Order.findById(id);
-
-  if (!order) {
-    throw new ShipmentIntegrationError(
-      "Order not found.",
-      404
-    );
+  if (status === "UNKNOWN") {
+    return "The previous Shiprocket order creation result is uncertain. Check the Shiprocket dashboard for this store order before taking another action. Automatic retry is disabled to prevent duplicate orders.";
   }
 
-  if (order.orderStatus === "CANCELLED") {
-    throw new ShipmentIntegrationError(
-      "A cancelled order cannot be sent to Shiprocket.",
-      409
-    );
+  if (status === "CREATED") {
+    return "This order is already marked as created in Shiprocket. Refresh the shipment details instead of creating it again.";
   }
 
-  if (order.orderStatus !== "PROCESSING") {
-    throw new ShipmentIntegrationError(
-      "Move the order to Processing before creating a Shiprocket order.",
-      409
-    );
-  }
-
-  if (
-    order.paymentMethod === "ONLINE" &&
-    order.paymentStatus !== "PAID"
-  ) {
-    throw new ShipmentIntegrationError(
-      "An online order must be paid before it can be sent to Shiprocket.",
-      409
-    );
-  }
-
-  return order;
+  return "Unable to create another Shiprocket order for this store order.";
 }
 
 /**
  * POST:
  * Create an order in Shiprocket.
  *
- * This does not assign a courier,
- * generate an AWB or request a pickup.
+ * An atomic database claim prevents concurrent duplicate requests.
+ * An uncertain remote result is never retried automatically.
  */
 export async function POST(
   request: NextRequest,
   context: RouteContext
 ) {
+  let orderId = "";
+  let remoteRequestStarted = false;
+
+  let responseCreationStatus:
+    | ShiprocketOrderCreationStatus
+    | undefined;
+
   try {
     const admin = await requireAdmin();
 
@@ -258,38 +261,95 @@ export async function POST(
     }
 
     const { id } = await context.params;
+    orderId = id;
 
-    const order = await requireValidAdminOrder(id);
+    if (!isValidOrderId(id)) {
+      throw new ShipmentIntegrationError(
+        "Invalid order ID.",
+        400
+      );
+    }
 
-    if (order.shipment?.shiprocketOrderId) {
+    await connectDB();
+
+    const order = await Order.findById(id);
+
+    if (!order) {
+      throw new ShipmentIntegrationError(
+        "Order not found.",
+        404
+      );
+    }
+
+    if (order.orderStatus === "CANCELLED") {
+      throw new ShipmentIntegrationError(
+        "A cancelled order cannot be sent to Shiprocket.",
+        409
+      );
+    }
+
+    if (order.orderStatus !== "PROCESSING") {
+      throw new ShipmentIntegrationError(
+        "Move the order to Processing before creating a Shiprocket order.",
+        409
+      );
+    }
+
+    if (
+      order.paymentMethod === "ONLINE" &&
+      order.paymentStatus !== "PAID"
+    ) {
+      throw new ShipmentIntegrationError(
+        "An online order must be paid before it can be sent to Shiprocket.",
+        409
+      );
+    }
+
+    const existingShipment = order.shipment;
+
+    if (existingShipment?.shiprocketOrderId) {
       return NextResponse.json(
         {
           success: false,
+          shiprocketOrderCreationStatus: "CREATED",
+          shiprocketOrderId:
+            existingShipment.shiprocketOrderId,
+          shipmentId: existingShipment.shipmentId,
           message:
             "A Shiprocket order already exists for this store order. Refresh courier options instead of creating it again.",
-          shiprocketOrderId:
-            order.shipment.shiprocketOrderId,
-          shipmentId: order.shipment.shipmentId,
         },
         { status: 409, headers: noStore }
       );
     }
 
+    const currentCreationStatus =
+      existingShipment?.shiprocketOrderCreationStatus ||
+      "NOT_STARTED";
+
+    responseCreationStatus = currentCreationStatus;
+
     if (
-      order.shipment &&
+      currentCreationStatus === "CREATING" ||
+      currentCreationStatus === "UNKNOWN" ||
+      currentCreationStatus === "CREATED"
+    ) {
+      throw new ShipmentIntegrationError(
+        creationStateMessage(currentCreationStatus),
+        409
+      );
+    }
+
+    if (
+      existingShipment &&
       (
-        order.shipment.status !== "NOT_CREATED" ||
-        (
-          order.shipment.provider === "MANUAL" &&
-          (
-            order.shipment.awbCode ||
-            order.shipment.courierName
-          )
-        )
+        existingShipment.status !== "NOT_CREATED" ||
+        existingShipment.awbCode ||
+        existingShipment.courierName ||
+        existingShipment.provider === "SHIPROCKET"
       )
     ) {
       throw new ShipmentIntegrationError(
-        "A shipment has already been recorded for this order. A Shiprocket order cannot be created on top of it.",
+        "A shipment has already been recorded for this order. A new Shiprocket order cannot be created on top of it.",
         409
       );
     }
@@ -301,6 +361,21 @@ export async function POST(
     if (!isRecord(body)) {
       throw new ShipmentIntegrationError(
         "Invalid request body.",
+        400
+      );
+    }
+
+    const allowedKeys = [
+      "pickupLocation",
+      "weight",
+      "length",
+      "breadth",
+      "height",
+    ];
+
+    if (Object.keys(body).some((key) => !allowedKeys.includes(key))) {
+      throw new ShipmentIntegrationError(
+        "Unsupported Shiprocket order field.",
         400
       );
     }
@@ -400,10 +475,9 @@ export async function POST(
     }
 
     const customerName = splitCustomerName(address.name);
-    const localOrderReference = String(order._id);
 
     const payload = {
-      order_id: localOrderReference,
+      order_id: String(order._id),
       order_date: formatShiprocketOrderDate(
         order.createdAt || new Date()
       ),
@@ -440,6 +514,77 @@ export async function POST(
       weight: packageDetails.weight,
     };
 
+    // Claim creation atomically. Only one request can change
+    // NOT_STARTED to CREATING for this order.
+    const startedAt = new Date();
+
+    const claimedOrder = await Order.findOneAndUpdate(
+      {
+        _id: id,
+        orderStatus: "PROCESSING",
+        "shipment.provider": { $in: ["MANUAL", null] },
+        "shipment.status": { $in: ["NOT_CREATED", null] },
+        "shipment.shiprocketOrderId": { $in: ["", null] },
+        "shipment.awbCode": { $in: ["", null] },
+        "shipment.courierName": { $in: ["", null] },
+        "shipment.shiprocketOrderCreationStatus": {
+          $in: ["NOT_STARTED", null],
+        },
+      },
+      {
+        $set: {
+          "shipment.shiprocketOrderCreationStatus": "CREATING",
+          "shipment.shiprocketOrderCreationStartedAt": startedAt,
+          "shipment.shiprocketOrderCreationError": "",
+          "shipment.pickupLocation": pickupLocation.name,
+          "shipment.pickupPostcode": pickupLocation.pincode,
+          "shipment.packageDetails": packageDetails,
+        },
+      },
+      { new: true }
+    );
+
+    if (!claimedOrder) {
+      const latestOrder = await Order.findById(id).lean();
+
+      const latestShipment = latestOrder?.shipment;
+
+      const latestStatus =
+        latestShipment?.shiprocketOrderCreationStatus ||
+        "NOT_STARTED";
+
+      if (latestShipment?.shiprocketOrderId) {
+        throw new ShipmentIntegrationError(
+          "A Shiprocket order already exists. Refresh the order instead of creating another one.",
+          409
+        );
+      }
+
+      if (
+        latestStatus === "CREATING" ||
+        latestStatus === "UNKNOWN" ||
+        latestStatus === "CREATED"
+      ) {
+        responseCreationStatus = latestStatus;
+
+        throw new ShipmentIntegrationError(
+          creationStateMessage(latestStatus),
+          409
+        );
+      }
+
+      throw new ShipmentIntegrationError(
+        "This order changed while Shiprocket order creation was starting. Refresh the order and try again only after checking its shipment state.",
+        409
+      );
+    }
+
+    responseCreationStatus = "CREATING";
+
+    // From this point onward, any transport or persistence failure
+    // must be treated as uncertain to prevent duplicate remote orders.
+    remoteRequestStarted = true;
+
     const shiprocketResponse =
       await shiprocketRequest<ShiprocketCreateResponse>(
         "/orders/create/adhoc",
@@ -459,58 +604,103 @@ export async function POST(
 
     if (!shiprocketOrderId || !shipmentId) {
       throw new ShipmentIntegrationError(
-        "Shiprocket responded without both order and shipment IDs. Check the Shiprocket dashboard before trying again to avoid creating a duplicate order.",
+        "Shiprocket responded without both order and shipment IDs. The result is uncertain. Check the Shiprocket dashboard before taking another action.",
         502
       );
     }
 
     const now = new Date();
 
-    order.shipment = {
-      provider: "SHIPROCKET",
-      status: "READY_TO_SHIP",
-      courierName: "",
-      awbCode: "",
-      trackingUrl: "",
-      shipmentId,
-      shiprocketOrderId,
-      pickupLocation: pickupLocation.name,
-      pickupPostcode: pickupLocation.pincode,
-      packageDetails,
-      pickupScheduledAt: null,
-      events: [
-        {
-          status: "READY_TO_SHIP",
-          message:
-            "Shiprocket order created. Courier selection and AWB assignment are still pending.",
-          source: "SHIPROCKET",
-          occurredAt: now,
+    const savedOrder = await Order.findOneAndUpdate(
+      {
+        _id: id,
+        orderStatus: "PROCESSING",
+        "shipment.shiprocketOrderCreationStatus": "CREATING",
+        "shipment.shiprocketOrderId": { $in: ["", null] },
+      },
+      {
+        $set: {
+          "shipment.provider": "SHIPROCKET",
+          "shipment.status": "READY_TO_SHIP",
+          "shipment.courierName": "",
+          "shipment.awbCode": "",
+          "shipment.trackingUrl": "",
+          "shipment.shipmentId": shipmentId,
+          "shipment.shiprocketOrderId": shiprocketOrderId,
+          "shipment.shiprocketOrderCreationStatus": "CREATED",
+          "shipment.shiprocketOrderCreationError": "",
+          "shipment.awbAssignmentStatus": "NOT_ASSIGNED",
+          "shipment.awbAssignmentError": "",
+          "shipment.pickupLocation": pickupLocation.name,
+          "shipment.pickupPostcode": pickupLocation.pincode,
+          "shipment.packageDetails": packageDetails,
+          "shipment.pickupScheduledAt": null,
         },
-      ],
-    };
+        $push: {
+          "shipment.events": {
+            status: "READY_TO_SHIP",
+            message:
+              "Shiprocket order created. Courier selection and AWB assignment are still pending.",
+            source: "SHIPROCKET",
+            occurredAt: now,
+          },
+        },
+      },
+      { new: true }
+    );
 
-    await order.save();
+    if (!savedOrder?.shipment) {
+      throw new ShipmentIntegrationError(
+        "Shiprocket created the order, but the local shipment record could not be confirmed. Check the Shiprocket dashboard before taking another action.",
+        502
+      );
+    }
+
+    responseCreationStatus = "CREATED";
 
     return NextResponse.json(
       {
         success: true,
         message:
           "Shiprocket order created. No courier has been assigned and no pickup has been booked.",
+        shiprocketOrderCreationStatus: "CREATED",
         shiprocketOrderId,
         shipmentId,
         order: {
-          _id: String(order._id),
-          orderStatus: order.orderStatus,
-          shipment: order.shipment,
+          _id: String(savedOrder._id),
+          orderStatus: savedOrder.orderStatus,
+          shipment: savedOrder.shipment,
         },
       },
       { status: 201, headers: noStore }
     );
   } catch (error) {
+    if (remoteRequestStarted && orderId) {
+      responseCreationStatus = "UNKNOWN";
+
+      try {
+        await markOrderCreationUnknown(
+          orderId,
+          "The Shiprocket order creation result could not be confirmed. Check the Shiprocket dashboard before retrying."
+        );
+      } catch (saveError) {
+        console.error(
+          "Could not save uncertain Shiprocket order state:",
+          saveError
+        );
+      }
+    }
+
     if (error instanceof ShipmentIntegrationError) {
       return NextResponse.json(
         {
           success: false,
+          ...(responseCreationStatus
+            ? {
+                shiprocketOrderCreationStatus:
+                  responseCreationStatus,
+              }
+            : {}),
           message: error.message,
         },
         { status: error.status, headers: noStore }
@@ -521,7 +711,15 @@ export async function POST(
       return NextResponse.json(
         {
           success: false,
-          message: error.message,
+          ...(responseCreationStatus
+            ? {
+                shiprocketOrderCreationStatus:
+                  responseCreationStatus,
+              }
+            : {}),
+          message: remoteRequestStarted
+            ? "Shiprocket's order creation result could not be verified. Check the Shiprocket dashboard before retrying."
+            : error.message,
         },
         { status: error.status, headers: noStore }
       );
@@ -535,8 +733,15 @@ export async function POST(
     return NextResponse.json(
       {
         success: false,
-        message:
-          "Unable to create the Shiprocket order. Check the Shiprocket dashboard before retrying, in case the remote request completed.",
+        ...(responseCreationStatus
+          ? {
+              shiprocketOrderCreationStatus:
+                responseCreationStatus,
+            }
+          : {}),
+        message: remoteRequestStarted
+          ? "The Shiprocket order creation result is uncertain. Check the Shiprocket dashboard before retrying."
+          : "Unable to create the Shiprocket order.",
       },
       { status: 502, headers: noStore }
     );
@@ -593,6 +798,23 @@ export async function GET(
       !shipment.shiprocketOrderId ||
       !shipment.pickupPostcode
     ) {
+      const creationStatus =
+        shipment?.shiprocketOrderCreationStatus;
+
+      if (
+        creationStatus === "CREATING" ||
+        creationStatus === "UNKNOWN"
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            shiprocketOrderCreationStatus: creationStatus,
+            message: creationStateMessage(creationStatus),
+          },
+          { status: 409, headers: noStore }
+        );
+      }
+
       throw new ShipmentIntegrationError(
         "Create the Shiprocket order before checking courier availability.",
         409
@@ -656,6 +878,7 @@ export async function GET(
     return NextResponse.json(
       {
         success: true,
+        shiprocketOrderCreationStatus: "CREATED",
         shiprocketOrderId: shipment.shiprocketOrderId,
         shipmentId: shipment.shipmentId,
         couriers,

@@ -182,9 +182,19 @@ export default function AdminShiprocketFulfillmentPanel({
       const result: ApiResult = await response.json();
 
       if (!response.ok || !result.success) {
-        if (result.pickupRequestStatus === "UNKNOWN") {
-          setPickupStatus("UNKNOWN");
-          setPickupError(result.message || "");
+        // Keep the panel synchronized with the
+        // status returned by the backend.
+        if (result.pickupRequestStatus) {
+          setPickupStatus(result.pickupRequestStatus);
+
+          if (
+            result.pickupRequestStatus === "FAILED" ||
+            result.pickupRequestStatus === "UNKNOWN"
+          ) {
+            setPickupError(result.message || "");
+          }
+
+          await onUpdated?.();
         }
 
         throw new Error(
@@ -265,9 +275,19 @@ export default function AdminShiprocketFulfillmentPanel({
       const result: ApiResult = await response.json();
 
       if (!response.ok || !result.success) {
-        if (result.manifestStatus === "UNKNOWN") {
-          setManifestStatus("UNKNOWN");
-          setManifestError(result.message || "");
+        // Keep the panel synchronized with the
+        // status returned by the backend.
+        if (result.manifestStatus) {
+          setManifestStatus(result.manifestStatus);
+
+          if (
+            result.manifestStatus === "FAILED" ||
+            result.manifestStatus === "UNKNOWN"
+          ) {
+            setManifestError(result.message || "");
+          }
+
+          await onUpdated?.();
         }
 
         throw new Error(
@@ -306,8 +326,10 @@ export default function AdminShiprocketFulfillmentPanel({
   }
 
   const pickupConfirmed = pickupStatus === "REQUESTED";
+
   const manifestGenerated =
-    manifestStatus === "GENERATED" && Boolean(manifestUrl);
+    manifestStatus === "GENERATED" &&
+    Boolean(manifestUrl);
 
   const pickupBlocked =
     pickupStatus === "REQUESTING" ||
@@ -383,6 +405,7 @@ export default function AdminShiprocketFulfillmentPanel({
           <section className="rounded-xl border border-[#e7ece3] bg-white p-4">
             <div className="flex items-center gap-2">
               <Truck size={15} className="text-[#398878]" />
+
               <h3 className="text-xs font-bold text-[#20392e]">
                 Assigned courier
               </h3>
@@ -402,6 +425,7 @@ export default function AdminShiprocketFulfillmentPanel({
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <PackageCheck size={16} className="text-[#398878]" />
+
                 <h3 className="text-xs font-bold text-[#20392e]">
                   1. Courier pickup
                 </h3>
@@ -524,6 +548,7 @@ export default function AdminShiprocketFulfillmentPanel({
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <FileText size={16} className="text-[#398878]" />
+
                 <h3 className="text-xs font-bold text-[#20392e]">
                   2. Shipment manifest
                 </h3>

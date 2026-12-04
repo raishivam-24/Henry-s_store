@@ -30,6 +30,19 @@ export type ShipmentStatus =
   | "CANCELLED"
   | "EXCEPTION";
 
+export type ShiprocketOrderCreationStatus =
+  | "NOT_STARTED"
+  | "CREATING"
+  | "CREATED"
+  | "UNKNOWN";
+
+export type AwbAssignmentStatus =
+  | "NOT_ASSIGNED"
+  | "ASSIGNING"
+  | "ASSIGNED"
+  | "FAILED"
+  | "UNKNOWN";
+
 export type PickupRequestStatus =
   | "NOT_REQUESTED"
   | "REQUESTING"
@@ -49,6 +62,7 @@ export interface IShipmentEvent {
   message: string;
   source: "MANUAL" | "SHIPROCKET";
   occurredAt: Date;
+  sourceEventKey?: string;
 }
 
 export interface IShipmentPackage {
@@ -71,6 +85,14 @@ export interface IShipment {
   packageDetails?: IShipmentPackage;
   pickupScheduledAt?: Date | null;
 
+  shiprocketOrderCreationStatus?: ShiprocketOrderCreationStatus;
+  shiprocketOrderCreationStartedAt?: Date | null;
+  shiprocketOrderCreationError?: string;
+
+  awbAssignmentStatus?: AwbAssignmentStatus;
+  awbAssignmentStartedAt?: Date | null;
+  awbAssignmentError?: string;
+
   pickupRequestStatus?: PickupRequestStatus;
   pickupRequestedAt?: Date | null;
   pickupReference?: string;
@@ -80,6 +102,8 @@ export interface IShipment {
   manifestUrl?: string;
   manifestGeneratedAt?: Date | null;
   manifestError?: string;
+
+  lastTrackingUpdateAt?: Date | null;
 
   events: IShipmentEvent[];
 }
@@ -165,6 +189,12 @@ const ShipmentEventSchema = new Schema<IShipmentEvent>(
       type: Date,
       required: true,
       default: Date.now,
+    },
+    sourceEventKey: {
+      type: String,
+      trim: true,
+      maxlength: 64,
+      default: undefined,
     },
   },
   { _id: false }
@@ -254,6 +284,49 @@ const ShipmentSchema = new Schema<IShipment>(
       default: null,
     },
 
+    shiprocketOrderCreationStatus: {
+      type: String,
+      enum: [
+        "NOT_STARTED",
+        "CREATING",
+        "CREATED",
+        "UNKNOWN",
+      ],
+      default: "NOT_STARTED",
+    },
+    shiprocketOrderCreationStartedAt: {
+      type: Date,
+      default: null,
+    },
+    shiprocketOrderCreationError: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 500,
+    },
+
+    awbAssignmentStatus: {
+      type: String,
+      enum: [
+        "NOT_ASSIGNED",
+        "ASSIGNING",
+        "ASSIGNED",
+        "FAILED",
+        "UNKNOWN",
+      ],
+      default: "NOT_ASSIGNED",
+    },
+    awbAssignmentStartedAt: {
+      type: Date,
+      default: null,
+    },
+    awbAssignmentError: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 500,
+    },
+
     pickupRequestStatus: {
       type: String,
       enum: [
@@ -308,6 +381,11 @@ const ShipmentSchema = new Schema<IShipment>(
       default: "",
       trim: true,
       maxlength: 500,
+    },
+
+    lastTrackingUpdateAt: {
+      type: Date,
+      default: null,
     },
 
     events: {

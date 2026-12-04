@@ -20,6 +20,13 @@ type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
+type PickupRequestStatus =
+  | "NOT_REQUESTED"
+  | "REQUESTING"
+  | "REQUESTED"
+  | "FAILED"
+  | "UNKNOWN";
+
 class PickupError extends Error {
   status: number;
 
@@ -82,6 +89,10 @@ export async function POST(
 ) {
   let orderId = "";
   let remoteRequestStarted = false;
+
+  let responsePickupStatus:
+    | PickupRequestStatus
+    | undefined;
 
   try {
     const admin = await requireAdmin();
@@ -162,6 +173,8 @@ export async function POST(
     const currentStatus =
       shipment.pickupRequestStatus || "NOT_REQUESTED";
 
+    responsePickupStatus = currentStatus;
+
     if (currentStatus === "REQUESTED") {
       return NextResponse.json(
         {
@@ -232,6 +245,8 @@ export async function POST(
       );
     }
 
+    responsePickupStatus = "REQUESTING";
+
     const claimedShipment = claimedOrder.shipment;
     const shipmentId = Number(claimedShipment.shipmentId);
 
@@ -245,6 +260,8 @@ export async function POST(
 
       await claimedOrder.save();
 
+      responsePickupStatus = "FAILED";
+
       throw new PickupError(
         "The saved Shiprocket shipment ID is invalid.",
         409
@@ -255,8 +272,6 @@ export async function POST(
       shipment_id: [shipmentId],
     };
 
-    // Shiprocket documents this parameter for
-    // retrying a previously failed pickup request.
     if (retry) {
       payload.status = "retry";
     }
@@ -272,6 +287,8 @@ export async function POST(
     );
 
     if (!isRecord(result)) {
+      responsePickupStatus = "UNKNOWN";
+
       await markPickupUnknown(
         id,
         "Shiprocket returned an unexpected pickup response. Verify the Shiprocket dashboard before retrying."
@@ -300,6 +317,8 @@ export async function POST(
       claimedShipment.pickupRequestError = failureMessage;
 
       await claimedOrder.save();
+
+      responsePickupStatus = "FAILED";
 
       throw new PickupError(failureMessage, 502);
     }
@@ -334,6 +353,8 @@ export async function POST(
 
     await claimedOrder.save();
 
+    responsePickupStatus = "REQUESTED";
+
     return NextResponse.json(
       {
         success: true,
@@ -350,6 +371,9 @@ export async function POST(
       return NextResponse.json(
         {
           success: false,
+          ...(responsePickupStatus
+            ? { pickupRequestStatus: responsePickupStatus }
+            : {}),
           message: error.message,
         },
         { status: error.status, headers: noStore }
@@ -358,6 +382,8 @@ export async function POST(
 
     if (error instanceof ShiprocketError) {
       if (remoteRequestStarted && orderId) {
+        responsePickupStatus = "UNKNOWN";
+
         try {
           await markPickupUnknown(
             orderId,
@@ -374,9 +400,9 @@ export async function POST(
       return NextResponse.json(
         {
           success: false,
-          pickupRequestStatus: remoteRequestStarted
-            ? "UNKNOWN"
-            : undefined,
+          ...(responsePickupStatus
+            ? { pickupRequestStatus: responsePickupStatus }
+            : {}),
           message: remoteRequestStarted
             ? "Shiprocket's pickup result could not be verified. Check the Shiprocket dashboard before retrying."
             : error.message,
@@ -388,6 +414,8 @@ export async function POST(
     console.error("Shiprocket pickup request error:", error);
 
     if (remoteRequestStarted && orderId) {
+      responsePickupStatus = "UNKNOWN";
+
       try {
         await markPickupUnknown(
           orderId,
@@ -404,6 +432,9 @@ export async function POST(
     return NextResponse.json(
       {
         success: false,
+        ...(responsePickupStatus
+          ? { pickupRequestStatus: responsePickupStatus }
+          : {}),
         message: remoteRequestStarted
           ? "The pickup request result is uncertain. Verify the Shiprocket dashboard before retrying."
           : "Unable to request pickup.",

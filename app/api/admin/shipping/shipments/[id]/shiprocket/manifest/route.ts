@@ -20,6 +20,13 @@ type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
+type ManifestStatus =
+  | "NOT_GENERATED"
+  | "GENERATING"
+  | "GENERATED"
+  | "FAILED"
+  | "UNKNOWN";
+
 class ManifestError extends Error {
   status: number;
 
@@ -90,6 +97,10 @@ export async function POST(
 ) {
   let orderId = "";
   let remoteRequestStarted = false;
+
+  let responseManifestStatus:
+    | ManifestStatus
+    | undefined;
 
   try {
     const admin = await requireAdmin();
@@ -177,6 +188,8 @@ export async function POST(
     const currentStatus =
       shipment.manifestStatus || "NOT_GENERATED";
 
+    responseManifestStatus = currentStatus;
+
     if (
       currentStatus === "GENERATED" &&
       shipment.manifestUrl
@@ -186,6 +199,7 @@ export async function POST(
           success: true,
           alreadyGenerated: true,
           message: "The manifest has already been generated.",
+          manifestStatus: "GENERATED",
           manifestUrl: shipment.manifestUrl,
           manifestGeneratedAt:
             shipment.manifestGeneratedAt || null,
@@ -251,6 +265,8 @@ export async function POST(
       );
     }
 
+    responseManifestStatus = "GENERATING";
+
     const claimedShipment = claimedOrder.shipment;
     const shipmentId = Number(claimedShipment.shipmentId);
 
@@ -263,6 +279,8 @@ export async function POST(
         "Invalid Shiprocket shipment ID.";
 
       await claimedOrder.save();
+
+      responseManifestStatus = "FAILED";
 
       throw new ManifestError(
         "The saved Shiprocket shipment ID is invalid.",
@@ -283,6 +301,8 @@ export async function POST(
     );
 
     if (!isRecord(result)) {
+      responseManifestStatus = "UNKNOWN";
+
       await markManifestUnknown(
         id,
         "Shiprocket returned an unexpected manifest response. Verify the dashboard before retrying."
@@ -308,6 +328,8 @@ export async function POST(
 
       await claimedOrder.save();
 
+      responseManifestStatus = "FAILED";
+
       throw new ManifestError(failureMessage, 502);
     }
 
@@ -327,6 +349,8 @@ export async function POST(
 
     await claimedOrder.save();
 
+    responseManifestStatus = "GENERATED";
+
     return NextResponse.json(
       {
         success: true,
@@ -342,6 +366,9 @@ export async function POST(
       return NextResponse.json(
         {
           success: false,
+          ...(responseManifestStatus
+            ? { manifestStatus: responseManifestStatus }
+            : {}),
           message: error.message,
         },
         { status: error.status, headers: noStore }
@@ -350,6 +377,8 @@ export async function POST(
 
     if (error instanceof ShiprocketError) {
       if (remoteRequestStarted && orderId) {
+        responseManifestStatus = "UNKNOWN";
+
         try {
           await markManifestUnknown(
             orderId,
@@ -366,9 +395,9 @@ export async function POST(
       return NextResponse.json(
         {
           success: false,
-          manifestStatus: remoteRequestStarted
-            ? "UNKNOWN"
-            : undefined,
+          ...(responseManifestStatus
+            ? { manifestStatus: responseManifestStatus }
+            : {}),
           message: remoteRequestStarted
             ? "Shiprocket's manifest result could not be verified. Check the dashboard before retrying."
             : error.message,
@@ -380,6 +409,8 @@ export async function POST(
     console.error("Shiprocket manifest generation error:", error);
 
     if (remoteRequestStarted && orderId) {
+      responseManifestStatus = "UNKNOWN";
+
       try {
         await markManifestUnknown(
           orderId,
@@ -396,6 +427,9 @@ export async function POST(
     return NextResponse.json(
       {
         success: false,
+        ...(responseManifestStatus
+          ? { manifestStatus: responseManifestStatus }
+          : {}),
         message: remoteRequestStarted
           ? "The manifest result is uncertain. Verify the Shiprocket dashboard before retrying."
           : "Unable to generate the manifest.",

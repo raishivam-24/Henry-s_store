@@ -202,6 +202,25 @@ export async function PATCH(
         );
       }
 
+      // Do not allow a manual shipment to overwrite a Shiprocket
+      // order, including an order whose remote creation result
+      // is still being checked or is uncertain.
+      const creationStatus =
+        order.shipment?.shiprocketOrderCreationStatus;
+
+      if (
+        order.shipment?.provider === "SHIPROCKET" ||
+        Boolean(order.shipment?.shiprocketOrderId) ||
+        creationStatus === "CREATING" ||
+        creationStatus === "CREATED" ||
+        creationStatus === "UNKNOWN"
+      ) {
+        throw new ShipmentActionError(
+          "This order is reserved for Shiprocket or has an unresolved Shiprocket creation request. Check Shiprocket before recording a manual shipment.",
+          409
+        );
+      }
+
       if (
         order.shipment &&
         order.shipment.status !== "NOT_CREATED"
@@ -306,47 +325,47 @@ export async function PATCH(
 
       const nextStatus = input.status as ShipmentStatus;
 
-// Once the courier collects the parcel,
-// the main order status should become SHIPPED.
-const carrierHasCollectedParcel = [
-  "PICKED_UP",
-  "IN_TRANSIT",
-  "OUT_FOR_DELIVERY",
-].includes(nextStatus);
+      // Once the courier collects the parcel,
+      // the main order status should become SHIPPED.
+      const carrierHasCollectedParcel = [
+        "PICKED_UP",
+        "IN_TRANSIT",
+        "OUT_FOR_DELIVERY",
+      ].includes(nextStatus);
 
-if (
-  carrierHasCollectedParcel &&
-  order.orderStatus === "PROCESSING"
-) {
-  order.orderStatus = "SHIPPED";
-}
+      if (
+        carrierHasCollectedParcel &&
+        order.orderStatus === "PROCESSING"
+      ) {
+        order.orderStatus = "SHIPPED";
+      }
 
-// Transit updates require the order to be shipped.
-if (
-  (nextStatus === "IN_TRANSIT" ||
-    nextStatus === "OUT_FOR_DELIVERY") &&
-  order.orderStatus !== "SHIPPED"
-) {
-  throw new ShipmentActionError(
-    "The order must be marked Shipped before transit updates.",
-    409
-  );
-}
+      // Transit updates require the order to be shipped.
+      if (
+        (nextStatus === "IN_TRANSIT" ||
+          nextStatus === "OUT_FOR_DELIVERY") &&
+        order.orderStatus !== "SHIPPED"
+      ) {
+        throw new ShipmentActionError(
+          "The order must be marked Shipped before transit updates.",
+          409
+        );
+      }
 
-// Delivery can only be recorded after shipment.
-if (nextStatus === "DELIVERED") {
-  if (
-    order.orderStatus !== "SHIPPED" &&
-    order.orderStatus !== "DELIVERED"
-  ) {
-    throw new ShipmentActionError(
-      "The order must be marked Shipped before it can be delivered.",
-      409
-    );
-  }
+      // Delivery can only be recorded after shipment.
+      if (nextStatus === "DELIVERED") {
+        if (
+          order.orderStatus !== "SHIPPED" &&
+          order.orderStatus !== "DELIVERED"
+        ) {
+          throw new ShipmentActionError(
+            "The order must be marked Shipped before it can be delivered.",
+            409
+          );
+        }
 
-  order.orderStatus = "DELIVERED";
-}
+        order.orderStatus = "DELIVERED";
+      }
 
       const customMessage = cleanString(input.message, 300);
 
