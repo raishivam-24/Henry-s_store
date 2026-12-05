@@ -5,7 +5,7 @@ import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, MapPin, ShoppingBag, Truck } from "lucide-react";
+import { ArrowLeft, MapPin, ShoppingBag, WalletCards } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 
 type ShippingAddress = {
@@ -257,6 +257,7 @@ export default function CheckoutPage() {
                   <input
                     id="name"
                     name="name"
+                    autoComplete="name"
                     value={address.name}
                     onChange={handleChange}
                     required
@@ -280,6 +281,7 @@ export default function CheckoutPage() {
                     name="phone"
                     type="tel"
                     inputMode="numeric"
+                    autoComplete="tel"
                     value={address.phone}
                     onChange={handleChange}
                     required
@@ -301,7 +303,9 @@ export default function CheckoutPage() {
                   <input
                     id="pincode"
                     name="pincode"
+                    type="text"
                     inputMode="numeric"
+                    autoComplete="postal-code"
                     value={address.pincode}
                     onChange={handleChange}
                     required
@@ -323,6 +327,7 @@ export default function CheckoutPage() {
                   <textarea
                     id="addressLine"
                     name="addressLine"
+                    autoComplete="street-address"
                     value={address.addressLine}
                     onChange={handleChange}
                     required
@@ -345,6 +350,7 @@ export default function CheckoutPage() {
                   <input
                     id="city"
                     name="city"
+                    autoComplete="address-level2"
                     value={address.city}
                     onChange={handleChange}
                     required
@@ -366,6 +372,7 @@ export default function CheckoutPage() {
                   <input
                     id="state"
                     name="state"
+                    autoComplete="address-level1"
                     value={address.state}
                     onChange={handleChange}
                     required
@@ -381,7 +388,7 @@ export default function CheckoutPage() {
             <section className="rounded-2xl border border-[#e8ece4] bg-white p-5 shadow-sm sm:p-7">
               <div className="mb-5 flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f0f5ed]">
-                  <Truck size={20} className="text-[#287d6c]" />
+                  <WalletCards size={20} className="text-[#287d6c]" />
                 </div>
 
                 <div>
@@ -507,7 +514,7 @@ export default function CheckoutPage() {
               disabled={submitting}
               className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[#287d6c] px-5 py-4 text-sm font-semibold text-white transition hover:bg-[#205f53] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {submitting ? "Processing..." : "Place Order"}
+              {submitting ? "Placing your order..." : "Place Order"}
             </button>
 
             <p className="mt-4 text-center text-[11px] leading-5 text-[#899389]">
