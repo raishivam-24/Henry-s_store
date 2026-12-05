@@ -170,11 +170,28 @@ export default function AdminReviewsManager() {
       setSummary(result.summary || EMPTY_SUMMARY);
 
       if (result.pagination) {
-        setPagination((current) => ({
-          ...current,
-          ...result.pagination,
-        }));
-      }
+  const nextPage =
+    result.pagination.totalPages === 0
+      ? 1
+      : Math.min(
+          pagination.page,
+          result.pagination.totalPages
+        );
+
+  if (nextPage !== pagination.page) {
+    setPagination((current) => ({
+      ...current,
+      page: nextPage,
+      ...result.pagination,
+    }));
+    return;
+  }
+
+  setPagination((current) => ({
+    ...current,
+    ...result.pagination,
+  }));
+}
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to load reviews."

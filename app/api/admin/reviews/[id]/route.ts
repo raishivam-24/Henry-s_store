@@ -1,3 +1,4 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 
@@ -72,50 +73,92 @@ export async function PATCH(
       );
     }
 
-    const review = await Review.findByIdAndUpdate(
-      id,
-      { $set: { status } },
-      { new: true, runValidators: true }
-    ).select("_id productId customerName rating status updatedAt");
+    const session = await mongoose.startSession();
 
-    if (!review) {
+    let updatedReview:
+      | {
+          id: string;
+          productId: string;
+          customerName: string;
+          rating: number;
+          status: string;
+          updatedAt?: Date;
+        }
+      | null
+      | undefined;
+
+    try {
+      updatedReview = await session.withTransaction(async () => {
+        const review = await Review.findByIdAndUpdate(
+          id,
+          { $set: { status } },
+          {
+            new: true,
+            runValidators: true,
+            session,
+          }
+        ).select("_id productId customerName rating status updatedAt");
+
+        if (!review) {
+          return null;
+        }
+
+        // Recalculate ratings using only approved reviews.
+        const [ratingStats] = await Review.aggregate<{
+          total: number;
+          average: number;
+        }>([
+          {
+            $match: {
+              productId: review.productId,
+              status: "approved",
+            },
+          },
+          {
+            $group: {
+              _id: null,
+              total: { $sum: 1 },
+              average: { $avg: "$rating" },
+            },
+          },
+        ]).session(session);
+
+        const productUpdate = await Product.updateOne(
+          { _id: review.productId },
+          {
+            $set: {
+              reviewCount: ratingStats?.total ?? 0,
+              rating: ratingStats
+                ? Number(ratingStats.average.toFixed(1))
+                : 0,
+            },
+          },
+          { session }
+        );
+
+        if (productUpdate.matchedCount === 0) {
+          throw new Error("Product not found during rating update.");
+        }
+
+        return {
+          id: String(review._id),
+          productId: String(review.productId),
+          customerName: review.customerName,
+          rating: review.rating,
+          status: review.status,
+          updatedAt: review.updatedAt,
+        };
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    if (!updatedReview) {
       return NextResponse.json(
         { success: false, message: "Review not found." },
         { status: 404, headers: noStore }
       );
     }
-
-    // Keep catalogue ratings in sync with the reviews visible to customers.
-    const [ratingStats] = await Review.aggregate<{
-      total: number;
-      average: number;
-    }>([
-      {
-        $match: {
-          productId: review.productId,
-          status: "approved",
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          total: { $sum: 1 },
-          average: { $avg: "$rating" },
-        },
-      },
-    ]);
-
-    await Product.updateOne(
-      { _id: review.productId },
-      {
-        $set: {
-          reviewCount: ratingStats?.total ?? 0,
-          rating: ratingStats
-            ? Number(ratingStats.average.toFixed(1))
-            : 0,
-        },
-      }
-    );
 
     return NextResponse.json(
       {
@@ -124,14 +167,7 @@ export async function PATCH(
           status === "approved"
             ? "Review approved successfully."
             : "Review rejected successfully.",
-        review: {
-          id: String(review._id),
-          productId: String(review.productId),
-          customerName: review.customerName,
-          rating: review.rating,
-          status: review.status,
-          updatedAt: review.updatedAt,
-        },
+        review: updatedReview,
       },
       { status: 200, headers: noStore }
     );
