@@ -114,6 +114,7 @@ export default function CartDrawer({
       <button
         type="button"
         aria-label="Close shopping cart"
+        tabIndex={-1}
         onClick={onClose}
         className="absolute inset-0 h-full w-full bg-black/45 backdrop-blur-[1px]"
       />
