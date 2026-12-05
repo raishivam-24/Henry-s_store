@@ -4,7 +4,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Heart, Star, ShoppingBag, Check, Bell } from "lucide-react";
+import { Heart, Star, ShoppingBag, Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useCart, type CartItem } from "@/context/CartContext";
 import type { Product } from "@/lib/products";
@@ -262,11 +262,15 @@ setAdded(success);
             <button
               type="button"
               disabled
-              title="Stock confirmation pending"
+              title={
+                typeof stock === "number"
+                  ? "This product is currently out of stock."
+                  : "Product availability has not been confirmed."
+              }
               className="flex min-h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-full bg-white/95 px-2 py-3 text-xs font-medium text-gray-600 shadow-lg sm:text-sm"
             >
-              <Bell size={15} />
-              Notify when available
+              <ShoppingBag size={15} />
+              {typeof stock === "number" ? "Out of stock" : "Availability pending"}
             </button>
           ) : (
             <button
@@ -283,17 +287,21 @@ setAdded(success);
       </div>
 
       <div className="pt-4">
-        <div className="flex items-center gap-1">
-          <Star
-            size={13}
-            fill="currentColor"
-            strokeWidth={1.5}
-          />
-          <span className="text-xs">{product.rating}</span>
-          <span className="text-xs text-gray-400">
-            ({product.reviews})
-          </span>
-        </div>
+        {product.reviews > 0 ? (
+          <div className="flex items-center gap-1">
+            <Star
+              size={13}
+              fill="currentColor"
+              strokeWidth={1.5}
+            />
+            <span className="text-xs">{product.rating}</span>
+            <span className="text-xs text-gray-400">
+              ({product.reviews})
+            </span>
+          </div>
+        ) : (
+          <p className="text-xs text-gray-400">No reviews yet</p>
+        )}
 
         <Link href={productUrl}>
           <h3 className="mt-2 line-clamp-2 text-sm font-medium leading-5 transition hover:opacity-60">
@@ -330,7 +338,9 @@ setAdded(success);
 
         {hasPrice && !inStock && (
           <p className="mt-2 text-xs text-gray-500">
-            Stock confirmation pending
+            {typeof stock === "number"
+              ? "Currently out of stock"
+              : "Availability information pending"}
           </p>
         )}
       </div>
