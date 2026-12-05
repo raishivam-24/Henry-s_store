@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import mongoose from "mongoose";
+import mongoose, { type QueryFilter } from "mongoose";
 
 import { connectDB } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import Product from "@/models/Product";
-import Review from "@/models/Review";
+import Review, { type IReview } from "@/models/Review";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const filter: Record<string, unknown> = {};
+    const filter: QueryFilter<IReview> = {};
 
     if (requestedStatus !== "ALL") {
       filter.status = requestedStatus.toLowerCase();
@@ -70,7 +70,7 @@ export async function GET(request: NextRequest) {
         .limit(100)
         .lean();
 
-      const searchConditions: Record<string, unknown>[] = [
+      const searchConditions: QueryFilter<IReview>[] = [
         { customerName: expression },
         { title: expression },
         { comment: expression },
