@@ -127,6 +127,8 @@ export default function Bestsellers() {
 
           <div
             id="henrys-bestsellers-carousel"
+            role="region"
+            aria-label="Bestselling products"
             className="flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-smooth pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {loading && (
@@ -241,7 +243,7 @@ export default function Bestsellers() {
                       {!hasPrice
                         ? "Price unavailable"
                         : !inStock
-                          ? "Notify when available"
+                          ? "Out of stock"
                           : "Add to Cart"}
                     </button>
                   </div>
