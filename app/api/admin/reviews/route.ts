@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
     const filter: QueryFilter<IReview> = {};
 
     if (requestedStatus !== "ALL") {
-      filter.status = requestedStatus.toLowerCase();
+      filter.status = requestedStatus.toLowerCase() as IReview["status"];
     }
 
     if (search) {
