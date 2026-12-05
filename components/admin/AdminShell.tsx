@@ -228,6 +228,7 @@ export default function AdminShell({
             onClick={() => setMobileOpen(true)}
             aria-label="Open admin navigation"
             aria-expanded={mobileOpen}
+            aria-controls="admin-mobile-navigation"
             className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#D6E4D2] bg-white text-[#247744] transition hover:bg-[#E8F1E5]"
           >
             <Menu size={21} />
@@ -244,7 +245,13 @@ export default function AdminShell({
             className="absolute inset-0 bg-[#173B2B]/45 backdrop-blur-[2px]"
           />
 
-          <aside className="absolute inset-y-0 left-0 flex w-[min(86vw,310px)] flex-col overflow-y-auto border-r border-[#D6E4D2] bg-[#E8F1E5] shadow-2xl">
+          <aside
+            id="admin-mobile-navigation"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Admin navigation"
+            className="absolute inset-y-0 left-0 flex w-[min(86vw,310px)] flex-col overflow-y-auto border-r border-[#D6E4D2] bg-[#E8F1E5] shadow-2xl"
+          >
             <div className="flex justify-end px-4 pt-3">
               <button
                 type="button"
