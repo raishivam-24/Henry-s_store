@@ -135,7 +135,7 @@ export default function AdminReviewsManager() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);\n  const [busyStatus, setBusyStatus] = useState<ReviewStatus | null>(null);
 
   const loadReviews = useCallback(async () => {
     setLoading(true);
@@ -486,7 +486,7 @@ export default function AdminReviewsManager() {
                           disabled={busy || review.status === "approved"}
                           className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-[#1d392d] px-3 text-[10px] font-semibold text-white transition hover:bg-[#294b3b] disabled:cursor-not-allowed disabled:opacity-40"
                         >
-                          {busy && nextStatus === "approved" ? (
+                          {busy && busyStatus === "approved" ? (
                             <Loader2 size={13} className="animate-spin" />
                           ) : (
                             <Check size={13} />
@@ -499,7 +499,7 @@ export default function AdminReviewsManager() {
                           disabled={busy || review.status === "rejected"}
                           className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl border border-red-200 px-3 text-[10px] font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
                         >
-                          {busy && nextStatus === "rejected" ? (
+                          {busy && busyStatus === "rejected" ? (
                             <Loader2 size={13} className="animate-spin" />
                           ) : (
                             <X size={13} />
