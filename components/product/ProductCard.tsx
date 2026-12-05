@@ -4,10 +4,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Heart, Star, ShoppingBag, Check, Bell } from "lucide-react";
-import { useState } from "react";
+import { Heart, Star, ShoppingBag, Check } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useCart, type CartItem } from "@/context/CartContext";
 import type { Product } from "@/lib/products";
+
+const WISHLIST_STORAGE_KEY = "henrys-store-wishlist";
 
 type ProductCardProps = {
   product: Product;
@@ -21,6 +23,47 @@ export default function ProductCard({ product }: ProductCardProps) {
   const [adding, setAdding] = useState(false);
 
   const { addItem } = useCart();
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(WISHLIST_STORAGE_KEY);
+      const savedIds: unknown = stored ? JSON.parse(stored) : [];
+
+      setWishlisted(
+        Array.isArray(savedIds) && savedIds.includes(String(product.id))
+      );
+    } catch {
+      setWishlisted(false);
+    }
+  }, [product.id]);
+
+  function toggleWishlist() {
+    const productId = String(product.id);
+    let savedIds: string[] = [];
+
+    try {
+      const stored = localStorage.getItem(WISHLIST_STORAGE_KEY);
+      const parsed: unknown = stored ? JSON.parse(stored) : [];
+      if (Array.isArray(parsed)) {
+        savedIds = parsed.filter((id): id is string => typeof id === "string");
+      }
+    } catch {
+      savedIds = [];
+    }
+
+    const nextWishlisted = !savedIds.includes(productId);
+    const nextIds = nextWishlisted
+      ? [...savedIds, productId]
+      : savedIds.filter((id) => id !== productId);
+
+    try {
+      localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(nextIds));
+    } catch (error) {
+      console.error("Wishlist could not be saved in this browser:", error);
+    }
+
+    setWishlisted(nextWishlisted);
+  }
 
   const price = product.price;
   const originalPrice = product.originalPrice;
@@ -158,12 +201,7 @@ setAdded(success);
   return (
     <article className="group min-w-0">
       <div className="relative">
-        <Link
-          href={productUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="block"
-        >
+        <Link href={productUrl} className="block">
           <div className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-[#efeee8]">
             {product.badge && (
               <span className="absolute left-3 top-3 z-10 rounded-full bg-[#1d392d] px-3 py-1.5 text-[9px] font-semibold tracking-wider text-white">
@@ -184,10 +222,12 @@ setAdded(success);
         <button
           type="button"
           aria-label={
-            wishlisted ? "Remove from wishlist" : "Add to wishlist"
+            wishlisted
+              ? `Remove ${product.name} from wishlist`
+              : `Add ${product.name} to wishlist`
           }
           aria-pressed={wishlisted}
-          onClick={() => setWishlisted((current) => !current)}
+          onClick={toggleWishlist}
           className="absolute right-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-sm transition hover:bg-gray-100"
         >
           <Heart
@@ -222,11 +262,15 @@ setAdded(success);
             <button
               type="button"
               disabled
-              title="Stock confirmation pending"
+              title={
+                typeof stock === "number"
+                  ? "This product is currently out of stock."
+                  : "Product availability has not been confirmed."
+              }
               className="flex min-h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-full bg-white/95 px-2 py-3 text-xs font-medium text-gray-600 shadow-lg sm:text-sm"
             >
-              <Bell size={15} />
-              Notify when available
+              <ShoppingBag size={15} />
+              {typeof stock === "number" ? "Out of stock" : "Availability pending"}
             </button>
           ) : (
             <button
@@ -243,23 +287,23 @@ setAdded(success);
       </div>
 
       <div className="pt-4">
-        <div className="flex items-center gap-1">
-          <Star
-            size={13}
-            fill="currentColor"
-            strokeWidth={1.5}
-          />
-          <span className="text-xs">{product.rating}</span>
-          <span className="text-xs text-gray-400">
-            ({product.reviews})
-          </span>
-        </div>
+        {product.reviews > 0 ? (
+          <div className="flex items-center gap-1">
+            <Star
+              size={13}
+              fill="currentColor"
+              strokeWidth={1.5}
+            />
+            <span className="text-xs">{product.rating}</span>
+            <span className="text-xs text-gray-400">
+              ({product.reviews})
+            </span>
+          </div>
+        ) : (
+          <p className="text-xs text-gray-400">No reviews yet</p>
+        )}
 
-        <Link
-          href={productUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
+        <Link href={productUrl}>
           <h3 className="mt-2 line-clamp-2 text-sm font-medium leading-5 transition hover:opacity-60">
             {product.name}
           </h3>
@@ -294,7 +338,9 @@ setAdded(success);
 
         {hasPrice && !inStock && (
           <p className="mt-2 text-xs text-gray-500">
-            Stock confirmation pending
+            {typeof stock === "number"
+              ? "Currently out of stock"
+              : "Availability information pending"}
           </p>
         )}
       </div>

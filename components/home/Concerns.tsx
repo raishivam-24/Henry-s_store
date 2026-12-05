@@ -174,7 +174,7 @@ export default function Concerns() {
                 {/* Image */}
                 
 {/* Full product image, like the Bestseller cards */}
-<div className="relative h-[220px] overflow-hidden bg-[#f8f7f4] sm:h-[260px] lg:h-[280px]">
+<div className="relative h-[150px] overflow-hidden bg-[#f8f7f4] sm:h-[220px] lg:h-[280px]">
   {category.image ? (
     <Image
       src={category.image}

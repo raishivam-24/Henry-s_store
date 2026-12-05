@@ -2,6 +2,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -59,6 +60,7 @@ export default function Header() {
 
   const [cartOpen, setCartOpen] = useState(false);
   const [accountHref, setAccountHref] = useState("/account");
+  const closeCart = useCallback(() => setCartOpen(false), []);
 
 useEffect(() => {
   function handleOpenCart() {
@@ -567,6 +569,8 @@ useEffect(() => {
                 setShowSuggestions(false);
               }}
               aria-label="Toggle search"
+              aria-expanded={mobileSearchOpen}
+              aria-controls="mobile-search-panel"
               className="flex h-10 w-10 items-center justify-center rounded-full text-[#303630] hover:bg-[#f0f5ed] md:hidden"
             >
               {mobileSearchOpen ? <X size={20} /> : <Search size={20} />}
@@ -580,6 +584,8 @@ useEffect(() => {
                 setShowSuggestions(false);
               }}
               aria-label="Toggle navigation"
+              aria-expanded={mobileOpen}
+              aria-controls="mobile-navigation"
               className="flex h-10 w-10 items-center justify-center rounded-full text-[#303630] hover:bg-[#f0f5ed] lg:hidden"
             >
               {mobileOpen ? <X size={21} /> : <Menu size={21} />}
@@ -590,6 +596,7 @@ useEffect(() => {
         {/* Mobile search */}
         {mobileSearchOpen && (
           <div
+            id="mobile-search-panel"
             ref={mobileSearchRef}
             className="border-t border-[#edf0e9] bg-white px-4 py-4 md:hidden"
           >
@@ -635,7 +642,11 @@ useEffect(() => {
 
         {/* Mobile navigation */}
         {mobileOpen && (
-          <nav className="border-t border-[#edf0e9] bg-white px-4 py-3 lg:hidden">
+          <nav
+            id="mobile-navigation"
+            aria-label="Mobile navigation"
+            className="border-t border-[#edf0e9] bg-white px-4 py-3 lg:hidden"
+          >
             {navigation.map(({ label, href, icon: Icon }) => (
               <Link
                 key={label}
@@ -663,7 +674,7 @@ useEffect(() => {
       {/* Cart drawer - outside header for fixed positioning */}
       <CartDrawer
         open={cartOpen}
-        onClose={() => setCartOpen(false)}
+        onClose={closeCart}
       />
     </>
   );
