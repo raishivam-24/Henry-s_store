@@ -180,10 +180,10 @@ export default function AdminReviewsManager() {
 
   if (nextPage !== pagination.page) {
     setPagination((current) => ({
-      ...current,
-      page: nextPage,
-      ...result.pagination,
-    }));
+  ...current,
+  ...result.pagination,
+  page: nextPage,
+}));
     return;
   }
 
