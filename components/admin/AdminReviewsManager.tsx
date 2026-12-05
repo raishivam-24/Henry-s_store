@@ -135,7 +135,8 @@ export default function AdminReviewsManager() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busyId, setBusyId] = useState<string | null>(null);\n  const [busyStatus, setBusyStatus] = useState<ReviewStatus | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyStatus, setBusyStatus] = useState<ReviewStatus | null>(null);
 
   const loadReviews = useCallback(async () => {
     setLoading(true);
@@ -211,6 +212,7 @@ export default function AdminReviewsManager() {
     if (busyId) return;
 
     setBusyId(review._id);
+    setBusyStatus(nextStatus);
     setError("");
     setNotice("");
 
@@ -239,6 +241,7 @@ export default function AdminReviewsManager() {
       );
     } finally {
       setBusyId(null);
+      setBusyStatus(null);
     }
   }
 
