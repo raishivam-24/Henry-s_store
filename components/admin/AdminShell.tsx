@@ -16,6 +16,7 @@ import {
   ArrowUpRight,
   ChevronRight,
   ShieldCheck,
+  Star,
 } from "lucide-react";
 
 import AdminLogoutButton from "@/components/admin/AdminLogoutButton";
@@ -27,6 +28,7 @@ type AdminShellProps = {
     | "products"
     | "orders"
     | "customers"
+    | "reviews"
     | "shipping";
   adminName: string;
   adminEmail: string;
@@ -59,6 +61,13 @@ const navigation = [
     href: "/admin/customers",
     id: "customers",
     icon: Users,
+    section: "OPERATIONS",
+  },
+  {
+    label: "Reviews",
+    href: "/admin/reviews",
+    id: "reviews",
+    icon: Star,
     section: "OPERATIONS",
   },
   {
