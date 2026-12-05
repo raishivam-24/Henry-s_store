@@ -318,12 +318,22 @@ export default function AdminShiprocketOrderPanel({
   // --------------------------------
 
   useEffect(() => {
-    if (existingShiprocketOrderId) {
-      void loadCourierOptions();
-      void loadAwbDetails();
-    } else {
-      void loadPickupLocations();
-    }
+    let cancelled = false;
+
+    queueMicrotask(() => {
+      if (cancelled) return;
+
+      if (existingShiprocketOrderId) {
+        void loadCourierOptions();
+        void loadAwbDetails();
+      } else {
+        void loadPickupLocations();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     existingShiprocketOrderId,
     loadCourierOptions,
@@ -968,7 +978,7 @@ export default function AdminShiprocketOrderPanel({
 
               <div className="rounded-xl bg-[#f1f5ef] p-3 text-[10px] leading-5 text-[#647568]">
                 <strong>Next:</strong> After a successful AWB assignment,
-                we'll add the separate pickup request and manifest workflow.
+                we&apos;ll add the separate pickup request and manifest workflow.
                 This screen does not book a pickup.
               </div>
 

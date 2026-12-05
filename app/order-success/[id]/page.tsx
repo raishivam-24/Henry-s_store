@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import {
   CheckCircle2,
   Package,
@@ -45,7 +45,6 @@ const formatPrice = (price: number) =>
 
 export default function OrderSuccessPage() {
   const params = useParams();
-  const router = useRouter();
 
   const orderId = params.id as string;
 

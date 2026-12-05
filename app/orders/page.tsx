@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -109,13 +110,22 @@ export default function OrdersPage() {
   };
 
   useEffect(() => {
-    fetchOrders();
+    let cancelled = false;
+
+    queueMicrotask(() => {
+      if (!cancelled) {
+        void fetchOrders();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (
     <main className="min-h-screen bg-[#fafbf9] px-4 py-10 sm:px-6 lg:px-10">
       <div className="mx-auto max-w-6xl">
-
         {/* Header */}
         <div className="mb-8">
           <Link
@@ -131,15 +141,18 @@ export default function OrdersPage() {
               <p className="mb-2 text-sm font-semibold uppercase tracking-[0.2em] text-green-700">
                 Your Account
               </p>
+
               <h1 className="text-3xl font-bold text-gray-900 sm:text-4xl">
                 My Orders
               </h1>
+
               <p className="mt-2 text-sm text-gray-500">
                 View your purchases and track your orders.
               </p>
             </div>
 
             <button
+              type="button"
               onClick={fetchOrders}
               disabled={loading}
               className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 transition hover:border-green-600 hover:text-green-700 disabled:opacity-50"
@@ -160,6 +173,7 @@ export default function OrdersPage() {
               size={30}
               className="mx-auto animate-spin text-green-700"
             />
+
             <p className="mt-4 font-medium text-gray-700">
               Loading your orders...
             </p>
@@ -170,7 +184,9 @@ export default function OrdersPage() {
         {!loading && error && (
           <div className="rounded-2xl border border-red-100 bg-white px-6 py-16 text-center shadow-sm">
             <p className="font-semibold text-red-600">{error}</p>
+
             <button
+              type="button"
               onClick={fetchOrders}
               className="mt-5 rounded-lg bg-green-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-green-800"
             >
@@ -191,8 +207,8 @@ export default function OrdersPage() {
             </h2>
 
             <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-gray-500">
-              You haven't placed any orders yet. Explore our products and
-              find something you'll love.
+              You haven&apos;t placed any orders yet. Explore our products and
+              find something you&apos;ll love.
             </p>
 
             <Link
@@ -230,6 +246,7 @@ export default function OrdersPage() {
                       <p className="text-xs font-medium uppercase tracking-wide text-gray-400">
                         Order ID
                       </p>
+
                       <p className="mt-1 text-sm font-bold text-gray-900">
                         #{order._id.slice(-8).toUpperCase()}
                       </p>
@@ -239,6 +256,7 @@ export default function OrdersPage() {
                       <p className="text-xs font-medium uppercase tracking-wide text-gray-400">
                         Order Date
                       </p>
+
                       <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-gray-700">
                         <CalendarDays size={14} />
                         {formatDate(order.createdAt)}
@@ -264,9 +282,12 @@ export default function OrdersPage() {
                     >
                       <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gray-50">
                         {item.image ? (
-                          <img
+                          <Image
                             src={item.image}
                             alt={item.name}
+                            width={64}
+                            height={64}
+                            sizes="64px"
                             className="h-full w-full object-cover"
                           />
                         ) : (
@@ -281,6 +302,7 @@ export default function OrdersPage() {
                         <h3 className="truncate text-sm font-semibold text-gray-900">
                           {item.name}
                         </h3>
+
                         <p className="mt-1 text-xs text-gray-500">
                           Quantity: {item.quantity}
                         </p>
@@ -334,4 +356,3 @@ export default function OrdersPage() {
     </main>
   );
 }
-
