@@ -594,9 +594,9 @@ export default function ProductsPage() {
       {/* Single top filter toolbar */}
       <section className="sticky top-[76px] z-30 border-b border-[#e7e8df] bg-white/95 shadow-sm backdrop-blur-xl">
         <div className="mx-auto max-w-[1500px] px-4 py-4 sm:px-8 lg:px-12">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(220px,1.5fr)_repeat(3,minmax(135px,1fr))_minmax(145px,1fr)]">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(220px,1.5fr)_repeat(3,minmax(135px,1fr))_minmax(145px,1fr)]">
             {/* Product search */}
-            <div className="relative min-w-0">
+            <div className="relative col-span-2 min-w-0 lg:col-span-1">
               <div className="relative">
                 <Search
                   size={19}
@@ -622,6 +622,8 @@ export default function ProductsPage() {
                   }}
                   placeholder="Search products, ingredients..."
                   aria-label="Search products"
+                  aria-controls="product-search-suggestions"
+                  aria-expanded={showSuggestions}
                   autoComplete="off"
                   className="h-12 w-full rounded-full border border-[#dce3da] bg-[#f8faf6] pl-11 pr-12 text-sm outline-none transition-all placeholder:text-[#929b90] hover:border-[#b9cbbb] focus:border-[#398d7d] focus:bg-white focus:ring-4 focus:ring-[#398d7d]/10"
                 />
@@ -650,7 +652,10 @@ export default function ProductsPage() {
                     className="fixed inset-0 z-40 cursor-default"
                   />
 
-                  <div className="absolute left-0 right-0 top-[calc(100%+10px)] z-50 overflow-hidden rounded-2xl border border-[#e4e9e0] bg-white p-2 shadow-[0_16px_45px_rgba(27,55,39,0.14)]">
+                  <div
+                    id="product-search-suggestions"
+                    className="absolute left-0 right-0 top-[calc(100%+10px)] z-50 overflow-hidden rounded-2xl border border-[#e4e9e0] bg-white p-2 shadow-[0_16px_45px_rgba(27,55,39,0.14)]"
+                  >
                     {!search.trim() ? (
                       <>
                         <div className="flex items-center justify-between px-3 py-2">
