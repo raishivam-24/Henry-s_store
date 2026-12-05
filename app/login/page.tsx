@@ -1,3 +1,4 @@
+
 "use client";
 
 import { Suspense, useState, type FormEvent } from "react";
@@ -69,13 +70,15 @@ function LoginForm() {
     // Support both redirectTo and next query parameters.
     const requested =
       searchParams.get("redirectTo") || searchParams.get("next");
+
     // Customers must never be redirected into the admin dashboard.
-if (
-  requested === "/admin" ||
-  requested?.startsWith("/admin/")
-) {
-  return "/account";
-}
+    if (
+      requested === "/admin" ||
+      requested?.startsWith("/admin/")
+    ) {
+      return "/account";
+    }
+
     if (
       requested &&
       requested.startsWith("/") &&
@@ -507,7 +510,7 @@ if (
                   </p>
 
                   <p className="mt-6 text-center text-xs leading-5 text-[#89958e]">
-                    By continuing, you agree to Henry's Store terms and
+                    By continuing, you agree to Henry&apos;s Store terms and
                     privacy policy.
                   </p>
                 </div>
@@ -568,6 +571,7 @@ if (
     </main>
   );
 }
+
 export default function LoginPage() {
   return (
     <Suspense

@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -251,11 +252,22 @@ export default function OrderDetailsPage() {
     }
   };
 
+  // Fetch order details when the route ID changes.
   useEffect(() => {
+    let cancelled = false;
+
     if (orderId) {
-      void fetchOrder();
+      queueMicrotask(() => {
+        if (!cancelled) {
+          void fetchOrder();
+        }
+      });
     }
-    // Fetch when the route ID changes.
+
+    return () => {
+      cancelled = true;
+    };
+
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId]);
 
@@ -776,9 +788,12 @@ export default function OrderDetailsPage() {
                       >
                         <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gray-50">
                           {item.image ? (
-                            <img
+                            <Image
                               src={item.image}
                               alt={item.name}
+                              width={80}
+                              height={80}
+                              sizes="80px"
                               className="h-full w-full object-cover"
                             />
                           ) : (

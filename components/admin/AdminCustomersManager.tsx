@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -244,7 +245,17 @@ export default function AdminCustomersManager() {
   }, [page, search, status]);
 
   useEffect(() => {
-    void loadCustomers();
+    let cancelled = false;
+
+    queueMicrotask(() => {
+      if (!cancelled) {
+        void loadCustomers();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [loadCustomers]);
 
   async function openCustomer(customerId: string) {

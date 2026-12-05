@@ -264,10 +264,7 @@ export default function AdminOrdersManager() {
 
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // --------------------------------
   // Fetch orders
-  // --------------------------------
-
   const loadOrders = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -324,13 +321,20 @@ export default function AdminOrdersManager() {
   }, [pagination.page, status, appliedSearch]);
 
   useEffect(() => {
-    void loadOrders();
+    let cancelled = false;
+
+    queueMicrotask(() => {
+      if (!cancelled) {
+        void loadOrders();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [loadOrders]);
 
-  // --------------------------------
   // Search and filters
-  // --------------------------------
-
   function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -364,10 +368,7 @@ export default function AdminOrdersManager() {
     }));
   }
 
-  // --------------------------------
   // Order details
-  // --------------------------------
-
   async function openOrder(orderId: string) {
     setActiveOrderId(orderId);
     setDetailOpen(true);
@@ -414,10 +415,7 @@ export default function AdminOrdersManager() {
     setDetailError("");
   }
 
-  // --------------------------------
   // Update order
-  // --------------------------------
-
   async function updateOrder(
     payload:
       | { orderStatus: OrderStatus }
@@ -509,10 +507,7 @@ export default function AdminOrdersManager() {
     });
   }
 
-  // --------------------------------
   // Derived values
-  // --------------------------------
-
   const currentPage = pagination.page;
   const totalPages = Math.max(1, pagination.totalPages);
 
@@ -532,14 +527,9 @@ export default function AdminOrdersManager() {
     ? NEXT_STATUS[selectedOrder.orderStatus]
     : undefined;
 
-  // --------------------------------
-  // Main interface
-  // --------------------------------
-
   return (
     <main className="min-h-screen min-w-0 bg-[#f7f8f2] px-3 py-5 sm:px-5 sm:py-7 lg:px-8 lg:py-8">
       <div className="mx-auto max-w-[1450px]">
-
         {/* Header */}
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
