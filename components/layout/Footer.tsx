@@ -20,19 +20,21 @@ type ApiProduct = {
 
 const usefulLinks = [
   { label: "Shop All Products", href: "/products" },
-  { label: "Shopping Cart", href: "/cart" },
   { label: "My Account", href: "/account" },
 ];
 
 const accountLinks = [
   { label: "Account", href: "/account" },
-  { label: "Orders", href: "/account/orders" },
-  { label: "Cart", href: "/cart" },
+  { label: "Orders", href: "/orders" },
 ];
 
 export default function Footer() {
   const [categories, setCategories] = useState<string[]>([]);
   const currentYear = new Date().getFullYear();
+
+  function openCart() {
+    window.dispatchEvent(new Event("henrys-open-cart"));
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -140,6 +142,15 @@ export default function Footer() {
                   </Link>
                 </li>
               ))}
+              <li>
+                <button
+                  type="button"
+                  onClick={openCart}
+                  className="text-sm text-[#55574f] transition hover:text-[#15968a]"
+                >
+                  Shopping Cart
+                </button>
+              </li>
             </ul>
           </div>
 
@@ -187,6 +198,15 @@ export default function Footer() {
                   </Link>
                 </li>
               ))}
+              <li>
+                <button
+                  type="button"
+                  onClick={openCart}
+                  className="text-sm text-[#55574f] transition hover:text-[#15968a]"
+                >
+                  Shopping Cart
+                </button>
+              </li>
             </ul>
           </div>
 
@@ -196,25 +216,9 @@ export default function Footer() {
               Show us some love on social media
             </h3>
 
-            <div className="mt-6 flex items-center gap-5">
-              {/* <a
-                href="https://www.instagram.com/"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Instagram"
-                className="text-[#252720] transition hover:text-[#15968a]"
-              >
-                <Instagram size={19} />
-              </a> */}
-
-              <a
-                href="mailto:"
-                aria-label="Email"
-                className="text-[#252720] transition hover:text-[#15968a]"
-              >
-                <Mail size={19} />
-              </a>
-            </div>
+            <p className="mt-6 max-w-xs text-sm leading-6 text-[#65675f]">
+              Official social and email links will appear here once provided by the store.
+            </p>
 
             <div className="mt-7 border-t border-[#e8e7e1] pt-6">
               <p className="text-xs leading-5 text-[#77796f]">
