@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -36,24 +36,73 @@ export default function CartDrawer({
     totalItems,
   } = useCart();
 
-  // Lock background scrolling and close drawer with Escape.
+  const dialogRef = useRef<HTMLElement | null>(null);
+
+  // Keep keyboard focus inside the modal and return it to the opener on close.
   useEffect(() => {
     if (!open) return;
 
+    const previousActiveElement =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    function handleEscape(event: KeyboardEvent) {
+    const dialog = dialogRef.current;
+    const focusableSelector = [
+      "a[href]",
+      "button:not([disabled])",
+      "input:not([disabled])",
+      "select:not([disabled])",
+      "textarea:not([disabled])",
+      '[tabindex]:not([tabindex="-1"])',
+    ].join(", ");
+
+    function getFocusableElements() {
+      return dialog
+        ? Array.from(dialog.querySelectorAll<HTMLElement>(focusableSelector))
+        : [];
+    }
+
+    getFocusableElements()[0]?.focus();
+
+    function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         onClose();
+        return;
+      }
+
+      if (event.key !== "Tab") return;
+
+      const focusableElements = getFocusableElements();
+      const firstElement = focusableElements[0];
+      const lastElement = focusableElements[focusableElements.length - 1];
+
+      if (!firstElement || !lastElement) {
+        event.preventDefault();
+        dialog?.focus();
+        return;
+      }
+
+      if (event.shiftKey && document.activeElement === firstElement) {
+        event.preventDefault();
+        lastElement.focus();
+      } else if (!event.shiftKey && document.activeElement === lastElement) {
+        event.preventDefault();
+        firstElement.focus();
       }
     }
 
-    document.addEventListener("keydown", handleEscape);
+    document.addEventListener("keydown", handleKeyDown);
 
     return () => {
       document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", handleEscape);
+      document.removeEventListener("keydown", handleKeyDown);
+
+      if (previousActiveElement?.isConnected) {
+        previousActiveElement.focus();
+      }
     };
   }, [open, onClose]);
 
@@ -71,9 +120,11 @@ export default function CartDrawer({
 
       {/* Right-side drawer */}
       <aside
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Shopping cart"
+        tabIndex={-1}
         className="absolute right-0 top-0 flex h-full w-full max-w-[460px] flex-col bg-white shadow-2xl animate-in slide-in-from-right duration-300"
       >
         {/* Drawer header */}
