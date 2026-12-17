@@ -1,7 +1,4 @@
-
 "use client";
-
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Mail,
@@ -11,12 +8,6 @@ import {
   WalletCards,
   ArrowUpRight,
 } from "lucide-react";
-
-type ApiProduct = {
-  _id: string;
-  category?: string;
-  isActive?: boolean;
-};
 
 const usefulLinks = [
   { label: "Shop All Products", href: "/products" },
@@ -29,56 +20,18 @@ const accountLinks = [
 ];
 
 export default function Footer() {
-  const [categories, setCategories] = useState<string[]>([]);
   const currentYear = new Date().getFullYear();
 
   function openCart() {
     window.dispatchEvent(new Event("henrys-open-cart"));
   }
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadCategories() {
-      try {
-        const response = await fetch("/api/products", {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-
-        if (!response.ok) return;
-
-        const data: { products?: ApiProduct[] } = await response.json();
-
-        const names = Array.from(
-          new Set(
-            (data.products ?? [])
-              .filter((product) => product.isActive !== false)
-              .map((product) => product.category?.trim())
-              .filter((name): name is string => Boolean(name))
-          )
-        ).sort((a, b) => a.localeCompare(b));
-
-        if (!controller.signal.aborted) {
-          setCategories(names.slice(0, 10));
-        }
-      } catch (error) {
-        if (error instanceof Error && error.name !== "AbortError") {
-          console.error("Footer categories could not be loaded:", error);
-        }
-      }
-    }
-
-    loadCategories();
-
-    return () => controller.abort();
-  }, []);
-
   return (
     <footer className="border-t border-[#e9e7e2] bg-white text-[#242720]">
       {/* Main footer columns */}
       <div className="mx-auto max-w-[1500px] px-5 pb-10 pt-12 sm:px-8 sm:pt-16 lg:px-12">
         <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-[1.2fr_0.9fr_1fr_0.8fr_1.1fr] lg:gap-8">
+
           {/* Brand */}
           <div>
             <Link href="/" className="inline-flex items-baseline">
@@ -142,6 +95,7 @@ export default function Footer() {
                   </Link>
                 </li>
               ))}
+
               <li>
                 <button
                   type="button"
@@ -154,32 +108,19 @@ export default function Footer() {
             </ul>
           </div>
 
-          {/* Catalogue-driven categories */}
+          {/* Stable category links */}
           <div>
             <h3 className="text-sm font-semibold">Top Categories</h3>
 
             <ul className="mt-5 space-y-4">
-              {categories.length > 0 ? (
-                categories.map((category) => (
-                  <li key={category}>
-                    <Link
-                      href={`/products?category=${encodeURIComponent(category)}`}
-                      className="text-sm text-[#55574f] transition hover:text-[#15968a]"
-                    >
-                      {category}
-                    </Link>
-                  </li>
-                ))
-              ) : (
-                <li>
-                  <Link
-                    href="/products"
-                    className="text-sm text-[#55574f] hover:text-[#15968a]"
-                  >
-                    Browse all products
-                  </Link>
-                </li>
-              )}
+              <li>
+                <Link
+                  href="/products"
+                  className="text-sm text-[#55574f] transition hover:text-[#15968a]"
+                >
+                  Browse all products
+                </Link>
+              </li>
             </ul>
           </div>
 
@@ -198,6 +139,7 @@ export default function Footer() {
                   </Link>
                 </li>
               ))}
+
               <li>
                 <button
                   type="button"
@@ -217,7 +159,8 @@ export default function Footer() {
             </h3>
 
             <p className="mt-6 max-w-xs text-sm leading-6 text-[#65675f]">
-              Official social and email links will appear here once provided by the store.
+              Official social and email links will appear here once provided
+              by the store.
             </p>
 
             <div className="mt-7 border-t border-[#e8e7e1] pt-6">
@@ -233,6 +176,7 @@ export default function Footer() {
       {/* Service benefits */}
       <div className="border-t border-[#e9e7e2]">
         <div className="mx-auto grid max-w-[1500px] grid-cols-1 gap-6 px-5 py-8 sm:grid-cols-3 sm:px-8 lg:px-12">
+
           <div className="flex items-center justify-center gap-4 sm:justify-start">
             <Truck size={29} strokeWidth={1.5} />
             <div>
