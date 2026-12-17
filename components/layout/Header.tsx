@@ -4,7 +4,6 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -60,72 +59,75 @@ export default function Header() {
 
   const [cartOpen, setCartOpen] = useState(false);
   const [accountHref, setAccountHref] = useState("/account");
-  const closeCart = useCallback(() => setCartOpen(false), []);
-
-useEffect(() => {
-  function handleOpenCart() {
-    setCartOpen(true);
-  }
-
-  window.addEventListener("henrys-open-cart", handleOpenCart);
-
-  return () => {
-    window.removeEventListener("henrys-open-cart", handleOpenCart);
-  };
-}, []);
-useEffect(() => {
-  let active = true;
-
-  async function updateAccountDestination() {
-    try {
-      const response = await fetch("/api/auth/me", {
-        method: "GET",
-        credentials: "include",
-        cache: "no-store",
-      });
-
-      const data = await response.json();
-
-      if (!active) return;
-
-      setAccountHref(
-        response.ok && data.user?.role === "admin"
-          ? "/admin"
-          : "/account"
-      );
-    } catch {
-      if (active) {
-        setAccountHref("/account");
-      }
-    }
-  }
-
-  void updateAccountDestination();
-
-  window.addEventListener(
-    "henrys-auth-changed",
-    updateAccountDestination
-  );
-
-  return () => {
-    active = false;
-    window.removeEventListener(
-      "henrys-auth-changed",
-      updateAccountDestination
-    );
-  };
-}, []);
-
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
 
-  const [products, setProducts] = useState<StoreProduct[]>([]);
+  const [suggestions, setSuggestions] = useState<StoreProduct[]>([]);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+
+  const closeCart = useCallback(() => setCartOpen(false), []);
 
   const desktopSearchRef = useRef<HTMLDivElement>(null);
   const mobileSearchRef = useRef<HTMLDivElement>(null);
+
+  // Listen for external cart-open events.
+  useEffect(() => {
+    function handleOpenCart() {
+      setCartOpen(true);
+    }
+
+    window.addEventListener("henrys-open-cart", handleOpenCart);
+
+    return () => {
+      window.removeEventListener("henrys-open-cart", handleOpenCart);
+    };
+  }, []);
+
+  // Detect the current user's account destination.
+  useEffect(() => {
+    let active = true;
+
+    async function updateAccountDestination() {
+      try {
+        const response = await fetch("/api/auth/me", {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        });
+
+        const data = await response.json();
+
+        if (!active) return;
+
+        setAccountHref(
+          response.ok && data.user?.role === "admin"
+            ? "/admin"
+            : "/account"
+        );
+      } catch {
+        if (active) {
+          setAccountHref("/account");
+        }
+      }
+    }
+
+    void updateAccountDestination();
+
+    window.addEventListener(
+      "henrys-auth-changed",
+      updateAccountDestination
+    );
+
+    return () => {
+      active = false;
+      window.removeEventListener(
+        "henrys-auth-changed",
+        updateAccountDestination
+      );
+    };
+  }, []);
 
   // Load recent searches from localStorage.
   useEffect(() => {
@@ -160,35 +162,49 @@ useEffect(() => {
     };
   }, []);
 
-  // Load products for search suggestions.
+  // Fetch matching suggestions after the user stops typing.
   useEffect(() => {
+    const query = searchQuery.trim();
+
+    if (query.length < 2) {
+      setSuggestions([]);
+      return;
+    }
+
     const controller = new AbortController();
 
-    async function loadProducts() {
+    const timeoutId = window.setTimeout(async () => {
       try {
-        const response = await fetch("/api/products", {
-          signal: controller.signal,
-          cache: "no-store",
-        });
+        const response = await fetch(
+          `/api/products/search?q=${encodeURIComponent(query)}`,
+          {
+            signal: controller.signal,
+          }
+        );
 
         if (!response.ok) return;
 
         const data = await response.json();
 
-        if (!controller.signal.aborted && Array.isArray(data.products)) {
-          setProducts(data.products);
+        if (
+          !controller.signal.aborted &&
+          data.success &&
+          Array.isArray(data.products)
+        ) {
+          setSuggestions(data.products);
         }
       } catch (error) {
-        if (error instanceof Error && error.name === "AbortError") {
-          return;
+        if (error instanceof Error && error.name !== "AbortError") {
+          console.error("Search suggestions error:", error);
         }
       }
-    }
+    }, 300);
 
-    void loadProducts();
-
-    return () => controller.abort();
-  }, []);
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [searchQuery]);
 
   // Reset the header when the route changes.
   useEffect(() => {
@@ -254,23 +270,6 @@ useEffect(() => {
     };
   }, []);
 
-  // Filter matching products.
-  const suggestions = useMemo(() => {
-    const query = normalize(searchQuery);
-
-    if (!query) return [];
-
-    return products
-      .filter((product) =>
-        normalize(
-          `${product.name} ${product.category ?? ""} ${
-            product.concern ?? ""
-          }`
-        ).includes(query)
-      )
-      .slice(0, 5);
-  }, [products, searchQuery]);
-
   // Save a search in recent searches.
   function saveSearch(value: string) {
     const query = value.trim();
@@ -313,6 +312,7 @@ useEffect(() => {
     saveSearch(query);
 
     setSearchQuery("");
+    setSuggestions([]);
     setShowSuggestions(false);
     setMobileSearchOpen(false);
     setMobileOpen(false);
@@ -329,6 +329,7 @@ useEffect(() => {
   function handleNavigationClick(href: string) {
     setShowSuggestions(false);
     setSearchQuery("");
+    setSuggestions([]);
     setMobileOpen(false);
     setMobileSearchOpen(false);
 
@@ -522,6 +523,7 @@ useEffect(() => {
                   aria-label="Clear search"
                   onClick={() => {
                     setSearchQuery("");
+                    setSuggestions([]);
                     setShowSuggestions(true);
                   }}
                   className="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-[#788478] hover:bg-[#e9eee7] focus:outline-none"
@@ -626,6 +628,7 @@ useEffect(() => {
                     aria-label="Clear search"
                     onClick={() => {
                       setSearchQuery("");
+                      setSuggestions([]);
                       setShowSuggestions(true);
                     }}
                     className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[#788478] hover:bg-[#e9eee7]"
@@ -660,8 +663,8 @@ useEffect(() => {
             ))}
 
             <Link
-  href={accountHref}
-  onClick={() => handleNavigationClick(accountHref)}
+              href={accountHref}
+              onClick={() => handleNavigationClick(accountHref)}
               className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-[#39463c] hover:bg-[#f0f5ed]"
             >
               <UserRound size={18} />
@@ -672,10 +675,7 @@ useEffect(() => {
       </header>
 
       {/* Cart drawer - outside header for fixed positioning */}
-      <CartDrawer
-        open={cartOpen}
-        onClose={closeCart}
-      />
+      <CartDrawer open={cartOpen} onClose={closeCart} />
     </>
   );
 }
