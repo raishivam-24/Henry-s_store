@@ -251,76 +251,75 @@ export default function ProductDetail({
     }
   }
 
+  
   // Load related products and recently viewed products.
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadRecommendations() {
       try {
-        const response = await fetch("/api/products", {
-          cache: "no-store",
+        const params = new URLSearchParams({
+          category: product.category,
+          exclude: product._id,
         });
+
+        if (product.concern) {
+          params.set("concern", product.concern);
+        }
+
+        const response = await fetch(
+          `/api/products/related?${params.toString()}`,
+          { signal: controller.signal }
+        );
 
         if (!response.ok) return;
 
         const data = await response.json();
 
-        const products: StoreProduct[] = Array.isArray(data.products)
-          ? data.products
-          : [];
-
-        if (cancelled) return;
-
-        const others = products.filter(
-          (item) => item._id !== product._id
-        );
-
-        const related = others
-          .filter(
-            (item) =>
-              item.category?.toLowerCase() ===
-                product.category?.toLowerCase() ||
-              (!!product.concern &&
-                item.concern?.toLowerCase() ===
-                  product.concern.toLowerCase())
-          )
-          .slice(0, 8);
-
-        setRelatedProducts(related);
-
-        // Keep the current product at the beginning of recently viewed.
-        const stored = localStorage.getItem("henrys-recently-viewed");
-
-        const previous: StoreProduct[] = stored
-          ? JSON.parse(stored)
-          : [];
-
-        const updated = [
-          product,
-          ...previous.filter((item) => item._id !== product._id),
-        ].slice(0, 8);
-
-        localStorage.setItem(
-          "henrys-recently-viewed",
-          JSON.stringify(updated)
-        );
-
-        if (!cancelled) {
-          setRecentProducts(
-            updated.filter((item) => item._id !== product._id)
-          );
+        if (
+          !controller.signal.aborted &&
+          data.success &&
+          Array.isArray(data.products)
+        ) {
+          setRelatedProducts(data.products);
         }
       } catch (error) {
-        console.error("Could not load product recommendations:", error);
+        if (error instanceof Error && error.name !== "AbortError") {
+          console.error("Could not load product recommendations:", error);
+        }
       }
     }
 
-    loadRecommendations();
+    // Update recently viewed independently of the API request.
+    try {
+      const stored = localStorage.getItem("henrys-recently-viewed");
 
-    return () => {
-      cancelled = true;
-    };
+      const previous: StoreProduct[] = stored
+        ? JSON.parse(stored)
+        : [];
+
+      const updated = [
+        product,
+        ...previous.filter((item) => item._id !== product._id),
+      ].slice(0, 8);
+
+      localStorage.setItem(
+        "henrys-recently-viewed",
+        JSON.stringify(updated)
+      );
+
+      setRecentProducts(
+        updated.filter((item) => item._id !== product._id)
+      );
+    } catch (error) {
+      console.error("Could not update recently viewed products:", error);
+    }
+
+    void loadRecommendations();
+
+    return () => controller.abort();
   }, [product]);
+
 
   // Add to bag for both guests and authenticated customers.
   async function addToBag() {
