@@ -32,69 +32,61 @@ async function findProduct(id: string) {
 }
 
 // GET: Fetch approved product reviews with pagination.
+
 export async function GET(
   request: NextRequest,
   { params }: RouteContext
 ) {
+  const startedAt = performance.now();
+
+  const timings: Record<string, number> = {};
+
   try {
+    let stepStarted = performance.now();
+
     await connectDB();
+
+    timings.databaseConnection = Number(
+      (performance.now() - stepStarted).toFixed(2)
+    );
 
     const { id } = await params;
 
     if (!id || typeof id !== "string") {
       return NextResponse.json(
-        {
-          success: false,
-          message: "Product ID is required.",
-        },
+        { success: false, message: "Product ID is required." },
         { status: 400 }
       );
     }
 
+    stepStarted = performance.now();
+
     const product = await findProduct(id);
+
+    timings.productLookup = Number(
+      (performance.now() - stepStarted).toFixed(2)
+    );
 
     if (!product) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "Product not found.",
-        },
+        { success: false, message: "Product not found." },
         { status: 404 }
       );
     }
 
     const searchParams = request.nextUrl.searchParams;
 
-    const requestedPage = Number(
-      searchParams.get("page") ?? 1
-    );
-
-    const requestedLimit = Number(
-      searchParams.get("limit") ?? DEFAULT_LIMIT
-    );
+    const requestedPage = Number(searchParams.get("page") ?? 1);
+    const requestedLimit = Number(searchParams.get("limit") ?? DEFAULT_LIMIT);
 
     if (
       !Number.isInteger(requestedPage) ||
-      requestedPage < 1
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Page must be a positive integer.",
-        },
-        { status: 400 }
-      );
-    }
-
-    if (
+      requestedPage < 1 ||
       !Number.isInteger(requestedLimit) ||
       requestedLimit < 1
     ) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "Limit must be a positive integer.",
-        },
+        { success: false, message: "Invalid pagination parameters." },
         { status: 400 }
       );
     }
@@ -108,8 +100,24 @@ export async function GET(
       status: "approved" as const,
     };
 
-    const [reviews, totalReviews, ratingStats] =
-      await Promise.all([
+    const timedQuery = async <T,>(
+      name: string,
+      query: Promise<T>
+    ): Promise<T> => {
+      const queryStarted = performance.now();
+
+      try {
+        return await query;
+      } finally {
+        timings[name] = Number(
+          (performance.now() - queryStarted).toFixed(2)
+        );
+      }
+    };
+
+    const [reviews, totalReviews, ratingStats] = await Promise.all([
+      timedQuery(
+        "reviewsQuery",
         Review.find(match)
           .sort({ createdAt: -1, _id: -1 })
           .skip(skip)
@@ -117,79 +125,78 @@ export async function GET(
           .select(
             "customerName rating title comment images isVerifiedPurchase createdAt"
           )
-          .lean(),
+          .lean()
+      ),
 
-        Review.countDocuments(match),
+      timedQuery(
+        "countQuery",
+        Review.countDocuments(match)
+      ),
 
+      timedQuery(
+        "ratingAggregation",
         Review.aggregate([
-          {
-            $match: match,
-          },
+          { $match: match },
           {
             $group: {
               _id: "$rating",
               count: { $sum: 1 },
             },
           },
-        ]),
-      ]);
+        ])
+      ),
+    ]);
 
-    const distribution = [1, 2, 3, 4, 5].map(
-      (rating) => {
-        const found = ratingStats.find(
-          (item: { _id: number; count: number }) =>
-            Number(item._id) === rating
-        );
+    const distribution = [1, 2, 3, 4, 5].map((rating) => {
+      const found = ratingStats.find(
+        (item: { _id: number; count: number }) =>
+          Number(item._id) === rating
+      );
 
-        return {
-          rating,
-          count: found?.count ?? 0,
-        };
-      }
-    );
+      return {
+        rating,
+        count: found?.count ?? 0,
+      };
+    });
 
     const ratingTotal = distribution.reduce(
-      (total, item) =>
-        total + item.rating * item.count,
+      (total, item) => total + item.rating * item.count,
       0
     );
 
     const averageRating =
       totalReviews > 0
-        ? Number(
-            (ratingTotal / totalReviews).toFixed(1)
-          )
+        ? Number((ratingTotal / totalReviews).toFixed(1))
         : 0;
 
     const totalPages = Math.ceil(totalReviews / limit);
 
-    const hasNextPage = page < totalPages;
-    const hasPreviousPage = page > 1 && totalPages > 0;
+    timings.total = Number(
+      (performance.now() - startedAt).toFixed(2)
+    );
+
+    console.log("[Reviews API Performance]", timings);
 
     return NextResponse.json(
       {
         success: true,
-
         product: {
           id: String(product._id),
           name: product.name,
         },
-
         reviews,
-
         summary: {
           averageRating,
           totalReviews,
           distribution,
         },
-
         pagination: {
           currentPage: page,
           limit,
           totalReviews,
           totalPages,
-          hasNextPage,
-          hasPreviousPage,
+          hasNextPage: page < totalPages,
+          hasPreviousPage: page > 1 && totalPages > 0,
         },
       },
       {
@@ -200,7 +207,11 @@ export async function GET(
       }
     );
   } catch (error) {
-    console.error("Get product reviews error:", error);
+    timings.total = Number(
+      (performance.now() - startedAt).toFixed(2)
+    );
+
+    console.error("[Reviews API Performance Error]", timings, error);
 
     return NextResponse.json(
       {
@@ -211,6 +222,7 @@ export async function GET(
     );
   }
 }
+
 
 // POST: Submit a review from an authenticated customer.
 export async function POST(
