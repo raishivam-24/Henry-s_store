@@ -568,10 +568,25 @@ export default function ReviewSection({ productId }: Props) {
         </div>
 
         {loading ? (
-          <div className="py-12 text-center text-sm text-gray-500">
-            Loading reviews...
-          </div>
-        ) : reviews.length === 0 ? (
+  <div
+    className="min-h-[320px] space-y-5 py-8"
+    aria-label="Loading customer reviews"
+    aria-busy="true"
+  >
+    <div className="h-5 w-40 animate-pulse rounded bg-gray-200" />
+    {[1, 2].map((item) => (
+      <div
+        key={item}
+        className="space-y-3 border-b border-gray-100 py-6"
+      >
+        <div className="h-4 w-32 animate-pulse rounded bg-gray-200" />
+        <div className="h-3 w-24 animate-pulse rounded bg-gray-200" />
+        <div className="h-3 w-full rounded bg-gray-100" />
+        <div className="h-3 w-3/4 rounded bg-gray-100" />
+      </div>
+    ))}
+  </div>
+) : reviews.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-gray-300 px-5 py-12 text-center">
             <Star size={32} className="mx-auto text-amber-500" />
 

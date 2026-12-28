@@ -952,27 +952,29 @@ const success = addItem(item, quantity);
             </div>
           </section>
         )}
-
         {/* Recently viewed */}
-        {recentProducts.length > 0 && (
-          <section className="mt-20 border-t border-gray-200 pt-12">
-            <div className="mb-7">
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-gray-500">
-                Your browsing history
-              </p>
+<section className="mt-20 border-t border-gray-200 pt-12">
+  {recentProducts.length > 0 && (
+    <>
+      <div className="mb-7">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-gray-500">
+          Your browsing history
+        </p>
 
-              <h2 className="mt-2 text-2xl font-semibold text-[#1d392d] sm:text-3xl">
-                Recently viewed
-              </h2>
-            </div>
+        <h2 className="mt-2 text-2xl font-semibold text-[#1d392d] sm:text-3xl">
+          Recently viewed
+        </h2>
+      </div>
 
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 lg:grid-cols-4">
-              {recentProducts.slice(0, 4).map((item) => (
-                <ProductCard key={item._id} item={item} />
-              ))}
-            </div>
-          </section>
-        )}
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 lg:grid-cols-4">
+        {recentProducts.slice(0, 4).map((item) => (
+          <ProductCard key={item._id} item={item} />
+        ))}
+      </div>
+    </>
+  )}
+</section>
+        
       </div>
 
       {/* Mobile sticky purchase bar */}
