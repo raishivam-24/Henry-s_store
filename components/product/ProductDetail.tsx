@@ -251,76 +251,75 @@ export default function ProductDetail({
     }
   }
 
+  
   // Load related products and recently viewed products.
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadRecommendations() {
       try {
-        const response = await fetch("/api/products", {
-          cache: "no-store",
+        const params = new URLSearchParams({
+          category: product.category,
+          exclude: product._id,
         });
+
+        if (product.concern) {
+          params.set("concern", product.concern);
+        }
+
+        const response = await fetch(
+          `/api/products/related?${params.toString()}`,
+          { signal: controller.signal }
+        );
 
         if (!response.ok) return;
 
         const data = await response.json();
 
-        const products: StoreProduct[] = Array.isArray(data.products)
-          ? data.products
-          : [];
-
-        if (cancelled) return;
-
-        const others = products.filter(
-          (item) => item._id !== product._id
-        );
-
-        const related = others
-          .filter(
-            (item) =>
-              item.category?.toLowerCase() ===
-                product.category?.toLowerCase() ||
-              (!!product.concern &&
-                item.concern?.toLowerCase() ===
-                  product.concern.toLowerCase())
-          )
-          .slice(0, 8);
-
-        setRelatedProducts(related);
-
-        // Keep the current product at the beginning of recently viewed.
-        const stored = localStorage.getItem("henrys-recently-viewed");
-
-        const previous: StoreProduct[] = stored
-          ? JSON.parse(stored)
-          : [];
-
-        const updated = [
-          product,
-          ...previous.filter((item) => item._id !== product._id),
-        ].slice(0, 8);
-
-        localStorage.setItem(
-          "henrys-recently-viewed",
-          JSON.stringify(updated)
-        );
-
-        if (!cancelled) {
-          setRecentProducts(
-            updated.filter((item) => item._id !== product._id)
-          );
+        if (
+          !controller.signal.aborted &&
+          data.success &&
+          Array.isArray(data.products)
+        ) {
+          setRelatedProducts(data.products);
         }
       } catch (error) {
-        console.error("Could not load product recommendations:", error);
+        if (error instanceof Error && error.name !== "AbortError") {
+          console.error("Could not load product recommendations:", error);
+        }
       }
     }
 
-    loadRecommendations();
+    // Update recently viewed independently of the API request.
+    try {
+      const stored = localStorage.getItem("henrys-recently-viewed");
 
-    return () => {
-      cancelled = true;
-    };
+      const previous: StoreProduct[] = stored
+        ? JSON.parse(stored)
+        : [];
+
+      const updated = [
+        product,
+        ...previous.filter((item) => item._id !== product._id),
+      ].slice(0, 8);
+
+      localStorage.setItem(
+        "henrys-recently-viewed",
+        JSON.stringify(updated)
+      );
+
+      setRecentProducts(
+        updated.filter((item) => item._id !== product._id)
+      );
+    } catch (error) {
+      console.error("Could not update recently viewed products:", error);
+    }
+
+    void loadRecommendations();
+
+    return () => controller.abort();
   }, [product]);
+
 
   // Add to bag for both guests and authenticated customers.
   async function addToBag() {
@@ -953,27 +952,29 @@ const success = addItem(item, quantity);
             </div>
           </section>
         )}
-
         {/* Recently viewed */}
-        {recentProducts.length > 0 && (
-          <section className="mt-20 border-t border-gray-200 pt-12">
-            <div className="mb-7">
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-gray-500">
-                Your browsing history
-              </p>
+<section className="mt-20 border-t border-gray-200 pt-12">
+  {recentProducts.length > 0 && (
+    <>
+      <div className="mb-7">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-gray-500">
+          Your browsing history
+        </p>
 
-              <h2 className="mt-2 text-2xl font-semibold text-[#1d392d] sm:text-3xl">
-                Recently viewed
-              </h2>
-            </div>
+        <h2 className="mt-2 text-2xl font-semibold text-[#1d392d] sm:text-3xl">
+          Recently viewed
+        </h2>
+      </div>
 
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 lg:grid-cols-4">
-              {recentProducts.slice(0, 4).map((item) => (
-                <ProductCard key={item._id} item={item} />
-              ))}
-            </div>
-          </section>
-        )}
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 lg:grid-cols-4">
+        {recentProducts.slice(0, 4).map((item) => (
+          <ProductCard key={item._id} item={item} />
+        ))}
+      </div>
+    </>
+  )}
+</section>
+        
       </div>
 
       {/* Mobile sticky purchase bar */}

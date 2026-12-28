@@ -114,12 +114,15 @@ ReviewSchema.index(
   }
 );
 
-// Optimize approved review queries.
+
+// Optimize approved review filtering and pagination.
 ReviewSchema.index({
   productId: 1,
   status: 1,
   createdAt: -1,
+  _id: -1,
 });
+
 
 const Review: Model<IReview> =
   mongoose.models.Review ||
